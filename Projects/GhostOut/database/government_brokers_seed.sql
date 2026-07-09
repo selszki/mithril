@@ -1,0 +1,256 @@
+-- ============================================
+-- GOVERNMENT & SURVEILLANCE DATABASE SEED DATA
+-- Add these records to your brokers table
+-- ============================================
+
+USE privacy_guardian;
+
+-- Government surveillance databases
+INSERT INTO brokers (
+    broker_name, 
+    canonical_domain, 
+    optout_method, 
+    optout_email, 
+    optout_url,
+    optout_phone,
+    optout_postal_address,
+    requires_verification,
+    requires_captcha,
+    notes,
+    priority,
+    confidence,
+    is_active
+) VALUES
+(
+    'LexisNexis Accurint',
+    'lexisnexis.com',
+    'email',
+    'consumercenter@lexisnexis.com',
+    'https://consumer.risk.lexisnexis.com/optout',
+    '888-446-2543',
+    'LexisNexis Consumer Center\nP.O. Box 105108\nAtlanta, GA 30348-5108',
+    TRUE,
+    FALSE,
+    'Law enforcement intelligence database. Very difficult to opt-out. Requires ID verification. May claim exemption but persistent requests work.',
+    'critical',
+    0.95,
+    TRUE
+),
+(
+    'Thomson Reuters CLEAR',
+    'thomsonreuters.com',
+    'email',
+    'privacyrequests@thomsonreuters.com',
+    'https://privacyportal-eu-cdn.onetrust.com/dsarwebform/',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Premium investigative platform used by DHS/ICE. $27.5M settlement requires easier deletion for Californians.',
+    'critical',
+    0.95,
+    TRUE
+),
+(
+    'Palantir (via Agencies)',
+    'palantir.com',
+    'manual',
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'AI-powered federal database consolidation. Cannot opt-out directly - must contact each agency using Palantir.',
+    'critical',
+    0.90,
+    FALSE
+),
+(
+    'Trellis Law',
+    'trellis.law',
+    'email',
+    'support@trellis.law',
+    'https://support.trellis.law/how-to-request-a-redaction',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Court records aggregator. Requires sealed/expunged record for removal.',
+    'high',
+    0.85,
+    TRUE
+),
+(
+    'CourtCaseFinder',
+    'courtcasefinder.com',
+    'web_form',
+    NULL,
+    'https://www.courtcasefinder.com/opt-out',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Court records aggregator. Online opt-out available.',
+    'medium',
+    0.80,
+    TRUE
+),
+(
+    'ArrestFacts',
+    'arrestfacts.com',
+    'web_form',
+    NULL,
+    'https://www.arrestfacts.com/opt-out',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Criminal records aggregator. Requires online form submission.',
+    'medium',
+    0.80,
+    TRUE
+),
+(
+    'Mugshots.com',
+    'mugshots.com',
+    'email',
+    'support@mugshots.com',
+    NULL,
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Mugshot aggregator. Often requires expungement for removal.',
+    'high',
+    0.80,
+    TRUE
+),
+(
+    'Vigilant Solutions (LPR)',
+    'vigilantsolutions.com',
+    'postal',
+    NULL,
+    NULL,
+    NULL,
+    'Vigilant Solutions\nAttn: Data Privacy\n6406 Ivy Lane\nSuite 600\nGreenbelt, MD 20770',
+    TRUE,
+    FALSE,
+    'License plate reader database. Very difficult to opt-out. Motorolas subsidiary.',
+    'high',
+    0.85,
+    TRUE
+),
+(
+    'Flock Safety',
+    'flocksafety.com',
+    'email',
+    'privacy@flocksafety.com',
+    'https://www.flocksafety.com/privacy',
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'LPR network used by ICE without direct agreement. Request exclusion.',
+    'high',
+    0.85,
+    TRUE
+),
+(
+    'Instant Checkmate',
+    'instantcheckmate.com',
+    'web_form',
+    NULL,
+    'https://www.instantcheckmate.com/opt-out',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Background check service. Online opt-out form.',
+    'medium',
+    0.80,
+    TRUE
+),
+(
+    'USSearch',
+    'ussearch.com',
+    'web_form',
+    NULL,
+    'https://www.ussearch.com/opt-out',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'People search site. Online opt-out available.',
+    'medium',
+    0.75,
+    TRUE
+),
+(
+    'PeopleFinders',
+    'peoplefinders.com',
+    'web_form',
+    NULL,
+    'https://www.peoplefinders.com/opt-out',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'People search aggregator. Online opt-out form.',
+    'medium',
+    0.75,
+    TRUE
+),
+(
+    'CheckPeople',
+    'checkpeople.com',
+    'web_form',
+    NULL,
+    'https://www.checkpeople.com/opt-out',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Background check service. Online opt-out.',
+    'medium',
+    0.70,
+    TRUE
+),
+(
+    'PublicData.com',
+    'publicdata.com',
+    'email',
+    'support@publicdata.com',
+    NULL,
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Public records aggregator. Email-based opt-out.',
+    'medium',
+    0.70,
+    TRUE
+),
+(
+    'Advanced Background Checks',
+    'advancedbackgroundchecks.com',
+    'web_form',
+    NULL,
+    'https://www.advancedbackgroundchecks.com/opt-out',
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'Background check aggregator. Online opt-out.',
+    'medium',
+    0.70,
+    TRUE
+);
+
+-- Add a category/tag to identify government/surveillance databases
+-- You can add this column if you want:
+-- ALTER TABLE brokers ADD COLUMN category VARCHAR(50) DEFAULT 'commercial';
+-- UPDATE brokers SET category = 'government_surveillance' 
+-- WHERE canonical_domain IN ('lexisnexis.com', 'thomsonreuters.com', 'palantir.com', 'trellis.law');
+
+SELECT 'Government surveillance database seed data inserted successfully' as status;

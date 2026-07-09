@@ -1,0 +1,54 @@
+{
+  "name": "CodeHunter Telegram Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"cron": "0 9 * * *"}]
+        }
+      },
+      "name": "Daily Trigger (9 AM UTC)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [50, 300]
+    },
+    {
+      "parameters": {
+        "method": ["GET"],
+        "url": "http://localhost:8080/check-new?hours=24&min_cvss=7.0"
+      },
+      "name": "Fetch Recent CVEs",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [250, 250]
+    },
+    {
+      "parameters": {
+        "method": ["GET"],
+        "url": "http://localhost:8080/findings?hours=24"
+      },
+      "name": "Fetch Recent Findings",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [250, 350]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cves = $input.first().json.cves || [];\nconst findings = $input.last().json.findings || [];\n\nconst chatId = $vars.TELEGRAM_CHAT_ID;\nconst token = $vars.TELEGRAM_BOT_TOKEN;\n\n// Smart dispatch: CRITICAL/HIGH CVEs → individual, rest → digest\nconst criticalHigh = cves.filter(c => ['CRITICAL','HIGH'].includes(c.severity));\n\nlet messages = [];\n\nif (criticalHigh.length > 0 && criticalHigh.length <= 5) {\n  for (const cve of criticalHigh) {\n    const cvss = cve.cvss_score ? ` CVSS ${cve.cvss_score.toFixed(1)}` : '';\n    const cwe = cve.cwe_id ? `\\n🛡️ ${cve.cwe_id}` : '';\n    const body = `${cve.description || ''}${cwe}`;\n    messages.push({\n      method: 'POST',\n      url: `https://api.telegram.org/bot${token}/sendMessage`,\n      body: {\n        chat_id: chatId,\n        text: `${cve.severity === 'CRITICAL' ? '🔴' : '🟠'} <b>${cve.severity}</b> — ${cve.title}\\n🆔 ${cve.cve_id}${cvss}\\n📡 NVD\\n\\n<code>${body.slice(0,300)}</code>\\n\\n───\\n🤖 CodeHunter`,\n        parse_mode: 'HTML',\n        disable_web_page_preview: true\n      }\n    });\n  }\n}\n\nif (messages.length === 0 && cves.length > 0) {\n  // Send digest\n  const header = `📋 <b>CodeHunter CVE Digest — DAILY</b>\\n🕐 ${new Date().toISOString()} | 📊 ${cves.length} CVE(s)\\n\\n`;\n  const lines = cves.slice(0,20).map((c,i) => {\n    const icon = c.severity === 'CRITICAL' ? '🔴' : c.severity === 'HIGH' ? '🟠' : c.severity === 'MEDIUM' ? '🟡' : '🟢';\n    return `${i+1}. ${icon} <b>${c.cve_id}</b>${c.cvss_score ? ' CVSS '+c.cvss_score.toFixed(1) : ''}\\n   ${c.title}\\n   🛡️ ${c.cwe_id || 'N/A'}\\n   📡 ${c.source || 'nvd'}`;\n  }).join('\\n');\n  messages.push({\n    method: 'POST',\n    url: `https://api.telegram.org/bot${token}/sendMessage`,\n    body: {\n      chat_id: chatId,\n      text: header + lines + '\\n\\n🤖 CodeHunter | Mithril Security Cooperative',\n      parse_mode: 'HTML'\n    }\n  });\n}\n\nif (findings.length > 0) {\n  const header = `🐞 <b>CodeHunter Scan Digest</b>\\n🕐 ${new Date().toISOString()} | 🔍 ${findings.length} finding(s)\\n\\n`;\n  const lines = findings.slice(0,15).map((f,i) => {\n    const icon = f.severity === 'CRITICAL' ? '🔴' : f.severity === 'HIGH' ? '🟠' : f.severity === 'MEDIUM' ? '🟡' : '🟢';\n    return `${i+1}. ${icon} <b>${f.title}</b>[${f.cwe_id || 'N/A'}]\\n   🔍 ${f.scanner_source}`;\n  }).join('\\n');\n  messages.push({\n    method: 'POST',\n    url: `https://api.telegram.org/bot${token}/sendMessage`,\n    body: {\n      chat_id: chatId,\n      text: header + lines + '\\n\\n🤖 CodeHunter | Mithril Security Cooperative',\n      parse_mode: 'HTML'\n    }\n  });\n}\n\nreturn messages.map(m => ({json: m}));"
+      },
+      "name": "Build Telegram Messages",
+      "type": "n8n-nodes-base.code",
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "execution": "responsesOfAllNodes",
+        "continueOnFail": true
+      },
+      "name": "Send All Alerts",
+      "type": "n8n-nodes-base.splitInBatches",
+      "position": [650, 300]
+    }
+  ],
+  "connections": {
+    "Daily Trigger (9 AM UTC)": {"main": [["Fetch Recent CVEs", {"type": "main", "index": 0}], ["Fetch Recent Findings", {"type": "main", "index": 0}]]},
+    "Build Telegram Messages": {"main": [["Send All Alerts", {"type": "main", "index": 0}]]}
+  }
+}

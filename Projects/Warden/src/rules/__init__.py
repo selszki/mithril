@@ -1,0 +1,1 @@
+# Rules package — detection rule registry and management

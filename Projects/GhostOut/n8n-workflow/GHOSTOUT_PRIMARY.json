@@ -1,0 +1,351 @@
+{
+  "name": "GhostOut Primary (MySQL + Enhanced AI Discovery)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": "onMonthlySchedule",
+        "dayOfMonth": 1,
+        "hour": 9,
+        "minute": 0
+      },
+      "id": "monthly-trigger",
+      "name": "Monthly Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO run_history (run_id, start_time, status, total_brokers) VALUES (UUID(), NOW(), 'running', (SELECT COUNT(*) FROM brokers WHERE status != 'success'));\nSELECT LAST_INSERT_ID() as run_id, (SELECT COUNT(*) FROM brokers WHERE status != 'success') as broker_count;"
+      },
+      "id": "mysql-start-run",
+      "name": "MySQL: Start Run",
+      "type": "n8n-nodes-base.mySQL",
+      "typeVersion": 1,
+      "position": [440, 400],
+      "credentials": {
+        "mySQL": {
+          "__rl": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM personal_info WHERE id = 1;"
+      },
+      "id": "mysql-get-profile",
+      "name": "MySQL: Get Profile",
+      "type": "n8n-nodes-base.mySQL",
+      "typeVersion": 1,
+      "position": [640, 400],
+      "credentials": {
+        "mySQL": {
+          "__rl": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT b.*, pa.address as additional_address FROM brokers b LEFT JOIN previous_addresses pa ON pa.personal_info_id = 1 WHERE b.status != 'success' ORDER BY b.success_rate DESC LIMIT 10;"
+      },
+      "id": "mysql-get-brokers",
+      "name": "MySQL: Get Brokers",
+      "type": "n8n-nodes-base.mySQL",
+      "typeVersion": 1,
+      "position": [840, 400],
+      "credentials": {
+        "mySQL": {
+          "__rl": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "// AI Discovery Node - Uses OpenAI to discover additional brokers\nconst profile = $json[0];\nconst brokers = $input.all();\n\nconst prompt = `Analyze this profile and suggest additional data broker sites where their information might be listed:\n\nProfile:\n- Name: ${profile.full_name}\n- Email: ${profile.email}\n- Phone: ${profile.phone}\n- Address: ${profile.current_address}\n- Previous Addresses: ${profile.previous_addresses || 'None'}\n\nBased on your knowledge of data broker ecosystems, list 5-10 additional brokers NOT already in the database where this person''s data might be found. For each provide:\n1. Broker name\n2. Website URL\n3. Category (people-search, marketing, background-check, public-records)\n4. Difficulty (easy/medium/hard)\n5. Removal URL if known\n\nFormat as JSON array.`;
+
+const { Client } = require('@elastic/openai');
+const client = new Client({ node: 'http://localhost:9200' });
+
+// Alternative without Elastic: Use HTTP Request node instead
+// This code prepares the prompt for the next HTTP Request node\n\nconst results = {\n  aiPrompt: prompt,\n  profileId: profile.id,\n  brokerCount: brokers.length,\n  timestamp: new Date().toISOString()\n};\n\nreturn [{ json: results }];"
+      },
+      "id": "ai-discovery",
+      "name": "AI: Discover More Brokers",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1040, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "openAiApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "gpt-4"
+            },
+            {
+              "name": "messages",
+              "value": [
+                {
+                  "role": "user",
+                  "content": "={{ $json.aiPrompt }}"
+                }
+              ]
+            },
+            {
+              "name": "max_tokens",
+              "value": 2000
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "openai-request",
+      "name": "OpenAI: Analyze Brokers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [1240, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO removal_requests (run_id, broker_id, personal_info_id, status) VALUES ('{{ $json.run_id }}', {{ $json.broker_id }}, 1, 'submitted') ON DUPLICATE KEY UPDATE status = 'submitted', retry_count = retry_count + 1;"
+      },
+      "id": "mysql-log-request",
+      "name": "MySQL: Log Request",
+      "type": "n8n-nodes-base.mySQL",
+      "typeVersion": 1,
+      "position": [1440, 400],
+      "credentials": {
+        "mySQL": {
+          "__rl": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "compose": true,
+        "mode": "email-template",
+        "emailSubject": "California Consumer Privacy Rights - Data Deletion Request",
+        "emailBody": "<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">\n  <h2 style=\"color: #333;\">Data Deletion Request Pursuant to CCPA/CPRA</h2>\n  <p>Dear Data Protection Officer,</p>\n  <p>I am writing to exercise my rights under the <strong>California Consumer Privacy Rights Act (CCPA/CPRA)</strong> to request immediate deletion of my personal information.</p>\n  \n  <div style=\"background: #f5f5f5; padding: 15px; border-radius: 5px; margin: 20px 0;\">\n    <h3 style=\"margin-top: 0;\">My Information:</h3>\n    <ul style=\"list-style: none; padding: 0;\">\n      <li><strong>Full Name:</strong> {{ $json.profile.full_name }}</li>\n      <li><strong>Email:</strong> {{ $json.profile.email }}</li>\n      <li><strong>Phone:</strong> {{ $json.profile.phone }}</li>\n      <li><strong>Current Address:</strong> {{ $json.profile.current_address }}</li>\n      <li><strong>Date of Birth:</strong> {{ $json.profile.dob }}</li>\n    </ul>\n  </div>\n  \n  <p><strong>Required Actions:</strong></p>\n  <ol>\n    <li>Delete all personal data associated with my information from your systems</li>\n    <li>Notify all third parties with whom you have shared my data to also delete it</li>\n    <li>Provide written confirmation once deletion is complete</li>\n  </ol>\n  \n  <p>If you require additional information to verify my identity, please contact me at <strong>{{ $json.profile.email }}</strong>.</p>\n  \n  <p style=\"margin-top: 30px;\">Sincerely,<br>{{ $json.profile.full_name }}</p>\n</div>"
+      },
+      "id": "compose-email",
+      "name": "Compose: Removal Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [1640, 400]
+    },
+    {
+      "parameters": {
+        "fromEmail": "{{ $env.NOTIFICATION_EMAIL }}",
+        "toEmail": "{{ $json.removal_email || 'optout@' + $json.broker_domain }}",
+        "subject": "California Consumer Privacy Rights - Data Deletion Request"
+      },
+      "id": "send-email",
+      "name": "Send: Removal Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 1,
+      "position": [1840, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "__rl": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE brokers SET last_tried = NOW(), status = CASE WHEN '{{ $json.email_sent }}' = 'true' THEN 'pending' ELSE 'failed' END WHERE id = {{ $json.broker_id }};\nUPDATE run_history SET successful = successful + CASE WHEN '{{ $json.email_sent }}' = 'true' THEN 1 ELSE 0 END, failed = failed + CASE WHEN '{{ $json.email_sent }}' != 'true' THEN 1 ELSE 0 END WHERE run_id = '{{ $json.run_id }}';"
+      },
+      "id": "mysql-update-status",
+      "name": "MySQL: Update Status",
+      "type": "n8n-nodes-base.mySQL",
+      "typeVersion": 1,
+      "position": [2040, 400],
+      "credentials": {
+        "mySQL": {
+          "__rl": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": "everyMinute",
+        "interval": 3
+      },
+      "id": "rate-limit",
+      "name": "Wait: Rate Limit",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [2240, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM run_history WHERE run_id = '{{ $json.run_id }}' ORDER BY created_at DESC LIMIT 1;"
+      },
+      "id": "mysql-get-summary",
+      "name": "MySQL: Get Summary",
+      "type": "n8n-nodes-base.mySQL",
+      "typeVersion": 1,
+      "position": [2440, 400],
+      "credentials": {
+        "mySQL": {
+          "__rl": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "compose": true,
+        "mode": "email-template",
+        "emailSubject": "GhostOut Monthly Run Complete - {{ $json.successful }}/{{ $json.total }} Successful",
+        "emailBody": "<div style=\"font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;\">\n  <h1 style=\"color: #2c5282;\">🛡️ GhostOut Monthly Report</h1>\n  \n  <div style=\"background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 10px; margin: 20px 0;\">\n    <h2 style=\"margin: 0 0 10px 0;\">Run Summary</h2>\n    <p style=\"margin: 5px 0;\"><strong>Run ID:</strong> {{ $json.run_id }}</p>\n    <p style=\"margin: 5px 0;\"><strong>Total Brokers Processed:</strong> {{ $json.total_brokers }}</p>\n    <p style=\"margin: 5px 0;\"><strong>✅ Successful:</strong> {{ $json.successful }}</p>\n    <p style=\"margin: 5px 0;\"><strong>❌ Failed:</strong> {{ $json.failed }}</p>\n    <p style=\"margin: 5px 0;\"><strong>⏭️ Skipped:</strong> {{ $json.skipped }}</p>\n  </div>\n  \n  <h3>Failed Brokers Requiring Attention:</h3>\n  <ul>\n    {{ $json.failed_brokers?.map(b => '<li>' + b.name + ' - ' + b.error + '</li>').join('') || '<li>None</li>' }}\n  </ul>\n  \n  <p style=\"color: #666; font-size: 12px; margin-top: 30px;\">\n    This report was generated automatically by GhostOut. To modify settings or view full logs, access your n8n dashboard.\n  </p>\n</div>"
+      },
+      "id": "compose-summary",
+      "name": "Compose: Summary Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [2640, 400]
+    },
+    {
+      "parameters": {
+        "toEmail": "{{ $env.NOTIFICATION_EMAIL }}",
+        "subject": "🛡️ GhostOut Monthly Run Complete"
+      },
+      "id": "send-summary",
+      "name": "Send: Summary Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 1,
+      "position": [2840, 400],
+      "credentials": {
+        "gmailOAuth2": {
+          "__rl": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE run_history SET end_time = NOW(), status = CASE WHEN failed > 0 THEN 'partial-success' ELSE 'completed' END WHERE run_id = '{{ $json.run_id }}';"
+      },
+      "id": "mysql-finalize",
+      "name": "MySQL: Finalize Run",
+      "type": "n8n-nodes-base.mySQL",
+      "typeVersion": 1,
+      "position": [3040, 400],
+      "credentials": {
+        "mySQL": {
+          "__rl": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Monthly Trigger": {
+      "main": [
+        [{ "node": "MySQL: Start Run", "type": "main", "index": 0 }]
+      ]
+    },
+    "MySQL: Start Run": {
+      "main": [
+        [{ "node": "MySQL: Get Profile", "type": "main", "index": 0 }]
+      ]
+    },
+    "MySQL: Get Profile": {
+      "main": [
+        [{ "node": "MySQL: Get Brokers", "type": "main", "index": 0 }]
+      ]
+    },
+    "MySQL: Get Brokers": {
+      "main": [
+        [{ "node": "AI: Discover More Brokers", "type": "main", "index": 0 }]
+      ]
+    },
+    "AI: Discover More Brokers": {
+      "main": [
+        [{ "node": "OpenAI: Analyze Brokers", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenAI: Analyze Brokers": {
+      "main": [
+        [{ "node": "MySQL: Log Request", "type": "main", "index": 0 }]
+      ]
+    },
+    "MySQL: Log Request": {
+      "main": [
+        [{ "node": "Compose: Removal Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Compose: Removal Email": {
+      "main": [
+        [{ "node": "Send: Removal Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send: Removal Email": {
+      "main": [
+        [{ "node": "MySQL: Update Status", "type": "main", "index": 0 }]
+      ]
+    },
+    "MySQL: Update Status": {
+      "main": [
+        [{ "node": "Wait: Rate Limit", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait: Rate Limit": {
+      "main": [
+        [{ "node": "MySQL: Get Summary", "type": "main", "index": 0 }]
+      ]
+    },
+    "MySQL: Get Summary": {
+      "main": [
+        [{ "node": "Compose: Summary Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Compose: Summary Email": {
+      "main": [
+        [{ "node": "Send: Summary Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send: Summary Email": {
+      "main": [
+        [{ "node": "MySQL: Finalize Run", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "id": "ghostout-primary",
+  "tags": [
+    { "name": "privacy" },
+    { "name": "ccpa" },
+    { "name": "data-brokers" },
+    { "name": "automated" },
+    { "name": "mysql" }
+  ]
+}

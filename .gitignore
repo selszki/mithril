@@ -1,0 +1,63 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.venv/
+venv/
+env/
+*.egg
+
+# --- Node / VS Code (CodeHunter, ForgeBench extensions) ---
+node_modules/
+.vscode/
+.idea/
+*.log
+npm-debug.log*
+
+# --- Secrets & local config (CRITICAL: never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+config.local.*
+local_settings.py
+credentials.json
+
+# --- SQLite / local DBs (often contain user data) ---
+*.db
+*.sqlite
+*.sqlite3
+data/*.db
+data/*.sqlite
+
+# --- ChromaDB / Qdrant / vector indexes ---
+chroma/
+.qdrant/
+vector_index/
+
+# --- OS junk ---
+.DS_Store
+Thumbs.db
+
+# --- Build / dist / coverage artifacts ---
+*.tar.gz
+*.zip
+*.tar
+.cache/
+downloads/

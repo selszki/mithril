@@ -1,0 +1,187 @@
+{
+  "name": "redflag-vscode",
+  "displayName": "RedFlag Security Monitor",
+  "description": "Real-time threat exposure monitoring — breach alerts, DNS exposure, spear-phishing detection, and AI code review for VS Code",
+  "version": "0.1.0",
+  "publisher": "Mithril Security Cooperative",
+  "icon": "images/icon.png",
+  "license": "AGPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mithril-security/redflag-vscode"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Security",
+    "Developer Tools"
+  ],
+  "keywords": [
+    "security",
+    "threat-monitoring",
+    "breach-detection",
+    "infosec",
+    "code-review"
+  ],
+  "activationEvents": [
+    "onCommand:redflag.login",
+    "onCommand:redflag.scanBreach",
+    "onCommand:redflag.scanDomain",
+    "onCommand:redflag.showAlerts",
+    "onCommand:redflag.configure",
+    "onLanguage"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "redflag.login",
+        "title": "RedFlag: Login / Configure API Key",
+        "category": "RedFlag",
+        "description": "Set your RedFlag API key and configuration"
+      },
+      {
+        "command": "redflag.scanBreach",
+        "title": "RedFlag: Scan Email for Breaches",
+        "category": "RedFlag",
+        "description": "Check if the current email appears in known data breaches"
+      },
+      {
+        "command": "redflag.scanDomain",
+        "title": "RedFlag: Scan Domain for Threats",
+        "category": "RedFlag",
+        "description": "Run a DNS threat scan on the current domain"
+      },
+      {
+        "command": "redflag.showAlerts",
+        "title": "RedFlag: Show Active Alerts",
+        "category": "RedFlag",
+        "description": "Display all unresolved RedFlag alerts in a webview"
+      },
+      {
+        "command": "redflag.addToMonitor",
+        "title": "RedFlag: Add to Continuous Monitoring",
+        "category": "RedFlag",
+        "description": "Add the current email/domain to RedFlag continuous monitoring"
+      },
+      {
+        "command": "redflag.configure",
+        "title": "RedFlag: Open Settings",
+        "category": "RedFlag",
+        "description": "Configure RedFlag extension settings"
+      },
+      {
+        "command": "redflag.openDashboard",
+        "title": "RedFlag: Open Web Dashboard",
+        "category": "RedFlag",
+        "description": "Open the RedFlag web dashboard in the browser"
+      }
+    ],
+    "configuration": {
+      "title": "RedFlag",
+      "properties": {
+        "redflag.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Your RedFlag API key. Get one at https://mithril.security/redflag"
+        },
+        "redflag.apiUrl": {
+          "type": "string",
+          "default": "http://localhost:8020",
+          "description": "RedFlag API base URL"
+        },
+        "redflag.autoScan": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically run threat scan when opening a workspace"
+        },
+        "redflag.autoScanOnCommit": {
+          "type": "boolean",
+          "default": false,
+          "description": "Submit code for review on every git commit"
+        },
+        "redflag.alertSeverityFilter": {
+          "type": "string",
+          "default": "HIGH",
+          "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"],
+          "description": "Minimum alert severity to show in editor decorations"
+        },
+        "redflag.dashboardUrl": {
+          "type": "string",
+          "default": "https://app.mithril.security/dashboard",
+          "description": "RedFlag web dashboard URL"
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "redflag-view",
+          "title": "RedFlag",
+          "icon": "images/activity-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "redflag-view": [
+        {
+          "id": "redflag.alertsView",
+          "name": "🔔 Alerts",
+          "type": "tree"
+        },
+        {
+          "id": "redflag.monitoredView",
+          "name": "👁 Monitored",
+          "type": "tree"
+        },
+        {
+          "id": "redflag.agentsView",
+          "name": "🤖 Agents",
+          "type": "tree"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "redflag.alertsView",
+        "contents": "Sign in to view your RedFlag alerts.\n[Configure RedFlag](command:redflag.login)",
+        "when": "!redflag.isLoggedIn"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "redflag.scanBreach",
+          "when": "editorHasSelection",
+          "group": "RedFlag@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "redflag.login",
+          "when": "!redflag.isLoggedIn"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "node ./out/test/runTest.js",
+    "lint": "eslint src --ext ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.80.0",
+    "@typescript-eslint/eslint-plugin": "^6.0.0",
+    "@typescript-eslint/parser": "^6.0.0",
+    "eslint": "^8.45.0",
+    "typescript": "^5.3.0",
+    "@vscode/test-electron": "^2.3.0"
+  },
+  "dependencies": {
+    "axios": "^1.6.0"
+  }
+}

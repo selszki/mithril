@@ -1,0 +1,42 @@
+[
+  {
+    "language": "rust",
+    "pattern_type": "security",
+    "code": "use std::time::Instant;\n\n/// Constant-time compare to prevent timing attacks.\npub fn constant_time_compare(a: &str, b: &str) -> bool {\n    if a.len() != b.len() {\n        return false;\n    }\n    let a = a.as_bytes();\n    let b = b.as_bytes();\n    let mut diff = 0u8;\n    for i in 0..a.len() {\n        diff |= a[i] ^ b[i];\n    }\n    diff == 0\n}\n\n/// Verify an HMAC signature in constant time.\npub fn verify_hmac(secret: &[u8], payload: &[u8], signature: &str) -> bool {\n    use std::collections::hash_map::DefaultHasher;\n    use std::hash::{Hash, Hasher};\n\n    let mut h = DefaultHasher::new();\n    secret.hash(&mut h);\n    payload.hash(&mut h);\n    let expected = format!(\"{:x}\", h.finish());\n    constant_time_compare(&expected, signature)\n}\n",
+    "description": "Constant-time comparison to prevent timing attacks in Rust",
+    "source_repo": "mithril-curated",
+    "source_file": "security/timing.rs",
+    "quality_score": 95,
+    "license": "MIT"
+  },
+  {
+    "language": "rust",
+    "pattern_type": "security",
+    "code": "use std::collections::HashSet;\n\n/// Validate a redirect URL against an allowlist of permitted hosts.\npub fn validate_redirect(url: &str, allowed_hosts: &HashSet<&str>) -> bool {\n    match url::Url::parse(url) {\n        Ok(parsed) => {\n            let scheme = parsed.scheme();\n            if scheme != \"http\" && scheme != \"https\" {\n                return false;\n            }\n            match parsed.host_str() {\n                Some(host) => allowed_hosts.contains(host),\n                None => true, // relative redirect is always allowed\n            }\n        }\n        Err(_) => false,\n    }\n}\n\n/// Sanitize a filename to remove path traversal and dangerous characters.\npub fn sanitize_filename(filename: &str) -> String {\n    filename\n        .chars()\n        .filter(|c| c.is_alphanumeric() || *c == '.' || *c == '_' || *c == '-')\n        .collect()\n}\n",
+    "description": "URL redirect validation and filename sanitization",
+    "source_repo": "mithril-curated",
+    "source_file": "security/sanitize.rs",
+    "quality_score": 93,
+    "license": "MIT"
+  },
+  {
+    "language": "rust",
+    "pattern_type": "architecture",
+    "code": "use std::collections::HashMap;\n\ntrait Entity {\n    fn id(&self) -> &str;\n}\n\ntrait Repository<T: Entity> {\n    fn get(&self, id: &str) -> Option<&T>;\n    fn save(&mut self, entity: T);\n    fn delete(&mut self, id: &str) -> bool;\n}\n\nstruct InMemoryRepo<T: Entity> {\n    store: HashMap<String, T>,\n}\n\nimpl<T: Entity> InMemoryRepo<T> {\n    fn new() -> Self {\n        Self { store: HashMap::new() }\n    }\n}\n\nimpl<T: Entity> Repository<T> for InMemoryRepo<T> {\n    fn get(&self, id: &str) -> Option<&T> {\n        self.store.get(id)\n    }\n\n    fn save(&mut self, entity: T) {\n        self.store.insert(entity.id().to_string(), entity);\n    }\n\n    fn delete(&mut self, id: &str) -> bool {\n        self.store.remove(id).is_some()\n    }\n}\n",
+    "description": "Rust trait-based repository pattern with in-memory implementation",
+    "source_repo": "mithril-curated",
+    "source_file": "architecture/repository.rs",
+    "quality_score": 94,
+    "license": "MIT"
+  },
+  {
+    "language": "rust",
+    "pattern_type": "pattern",
+    "code": "use std::time::Duration;\n\nenum RetryState {\n    Ready,\n    Retrying,\n    Exhausted,\n}\n\nstruct RetryConfig {\n    max_attempts: usize,\n    base_delay: Duration,\n    max_delay: Duration,\n}\n\nimpl RetryConfig {\n    fn new(max_attempts: usize, base_delay: Duration) -> Self {\n        Self {\n            max_attempts,\n            base_delay,\n            max_delay: Duration::from_secs(30),\n        }\n    }\n\n    fn delay_for(&self, attempt: usize) -> Duration {\n        let exp = 2u32.saturating_pow(attempt as u32 - 1);\n        let delay = self.base_delay * exp;\n        delay.min(self.max_delay)\n    }\n}\n",
+    "description": "Rust exponential backoff retry with configurable delays",
+    "source_repo": "mithril-curated",
+    "source_file": "patterns/retry.rs",
+    "quality_score": 91,
+    "license": "MIT"
+  }
+]

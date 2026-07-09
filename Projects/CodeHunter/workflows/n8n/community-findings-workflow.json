@@ -1,0 +1,93 @@
+{
+  "name": "CodeHunter Community Findings Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"trigger": "cron", "value": "0 */6 * * *", "runOncePerSchedule": false}]
+        }
+      },
+      "name": "Schedule (every 6 hrs)",
+      "type": "n8n-nodes-base.schedule",
+      "position": [100, 300]
+    },
+    {
+      "parameters": {
+        "host": "={{$env.MYSQL_HOST}}",
+        "port": 3306,
+        "database": "={{$env.MYSQL_DATABASE}}",
+        "sql": "SELECT id, user_id, snippet, file_path, title, severity, cwe_id, trust_score FROM community_findings WHERE status='review' LIMIT 50"
+      },
+      "name": "Fetch Review Queue",
+      "type": "n8n-nodes-base.mySQL",
+      "position": [300, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst results = [];\nfor (const row of rows) {\n  const f = row.json;\n  // Auto cross-ref against known CVE patterns\n  let trust_delta = 0;\n  if (f.cwe_id && f.snippet?.length > 20) trust_delta += 0.3;\n  if (['python','javascript','go','java','rust'].includes(f.language || '')) trust_delta += 0.15;\n  results.push({json: {...f, trust_delta, needs_llm_review: f.trust_score + trust_delta < 0.6}});\n}\nreturn results;"
+      },
+      "name": "Auto Trust Score",
+      "type": "n8n-nodes-base.code",
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const needs_llm = $input.all().filter(r => r.json.needs_llm_review);\nif (needs_llm.length === 0) return [{json: {skipped: true, reason: 'no_llm_review_needed'}}];\nconst finding = needs_llm[0].json;\n\n// LLM plausibility check via LiteLLM\nconst prompt = `You are a senior security researcher. Evaluate this community finding for plausibility.\\n\\nTitle: ${finding.title}\\nSnippet: ${finding.snippet}\\nCWE: ${finding.cwe_id || 'N/A'}\\n\\nIs this a legitimate security finding? Rate plausibility: HIGH / MEDIUM / LOW. Explain briefly.`;\n\nreturn [{json: {finding, prompt, skip_llm: false}}];"
+      },
+      "name": "Prepare LLM Review",
+      "type": "n8n-nodes-base.code",
+      "position": [700, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.litellm.net/message",
+        "bodyParameters": {
+          "model": "claude-3-5-sonnet",
+          "messages": [{"role": "user", "content": "={{$json.prompt}}"}],
+          "temperature": 0.2
+        },
+        "options": {"timeout": 30000}
+      },
+      "name": "LLM Plausibility Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$vars.ingest_hook_url || 'http://localhost:8001/ingest'}}",
+        "bodyParameters": "parameters",
+        "options": {"timeout": 60000}
+      },
+      "name": "Ingest Verified Findings",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const autoApproved = $input.all().filter(r => !r.json.needs_llm_review && !r.json.skip_llm);\nconst llmApproved = $input.all().filter(r => r.json.status === 'llm_approved');\n\nconst toIngest = [...autoApproved, ...llmApproved];\n\nconst records = toIngest.map(r => ({\n  source: 'community',\n  cve_id: null, cwe_id: r.json.cwe_id,\n  title: r.json.title, description: r.json.snippet,\n  severity: r.json.severity || 'MEDIUM',\n  cvss_score: null, cvss_vector: null,\n  language: null, framework: null,\n  tags: ['community-finding', r.json.user_id],\n  in_scope: true, trust_score: r.json.trust_score,\n  contributor_id: r.json.user_id\n}));\n\nreturn [{json: {records, total: records.length}}];"
+      },
+      "name": "Prepare Ingest",
+      "type": "n8n-nodes-base.code",
+      "position": [700, 400]
+    },
+    {
+      "parameters": {
+        "host": "={{$env.MYSQL_HOST}}",
+        "port": 3306,
+        "database": "={{$env.MYSQL_DATABASE}}",
+        "sql": "UPDATE community_findings SET status='verified' WHERE id IN ({{$json.verified_ids.join(',')}})"
+      },
+      "name": "Mark Verified in DB",
+      "type": "n8n-nodes-base.mySQL",
+      "position": [1100, 300]
+    }
+  ],
+  "connections": {
+    "Fetch Review Queue": {"main": [["Auto Trust Score", {"type": "main", "index": 0}]]},
+    "Auto Trust Score": {"main": [["LLM Plausibility Check", {"type": "main", "index": 0}], ["Prepare Ingest", {"type": "main", "index": 0}]]},
+    "Prepare Ingest": {"main": [["Ingest Verified Findings", {"type": "main", "index": 0}]]},
+    "Ingest Verified Findings": {"main": [["Mark Verified in DB", {"type": "main", "index": 0}]]}
+  }
+}

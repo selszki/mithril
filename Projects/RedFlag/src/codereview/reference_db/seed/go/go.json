@@ -1,0 +1,42 @@
+[
+  {
+    "language": "go",
+    "pattern_type": "security",
+    "code": "package security\n\nimport (\n\t\"crypto/hmac\"\n\t\"crypto/sha256\"\n\t\"crypto/subtle\"\n\t\"encoding/hex\"\n)\n\nfunc VerifySignature(secret []byte, payload []byte, signature string) bool {\n\texpected := hmac.New(sha256.New, secret)\n\texpected.Write(payload)\n\texpectedMAC, err := hex.DecodeString(signature)\n\tif err != nil {\n\t\treturn false\n\t}\n\treturn hmac.Equal(expectedMAC, expected.Sum(nil))\n}\n\nfunc ConstantTimeCompare(a, b string) bool {\n\treturn subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1\n}\n",
+    "description": "HMAC signature verification with constant-time comparison to prevent timing attacks",
+    "source_repo": "mithril-curated",
+    "source_file": "security/signature.go",
+    "quality_score": 95,
+    "license": "MIT"
+  },
+  {
+    "language": "go",
+    "pattern_type": "security",
+    "code": "package security\n\nimport (\n\t\"net/url\"\n\t\"strings\"\n)\n\nfunc ValidateRedirectURL(redirectURL string, allowedHosts map[string]bool) bool {\n\tparsed, err := url.Parse(redirectURL)\n\tif err != nil {\n\t\treturn false\n\t}\n\tif parsed.Scheme != \"http\" && parsed.Scheme != \"https\" {\n\t\treturn false\n\t}\n\treturn allowedHosts[parsed.Host] || parsed.Host == \"\"\n}\n\nfunc SanitizeFilename(filename string) string {\n\tallowed := \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-\"\n\tvar result strings.Builder\n\tfor _, c := range filename {\n\t\tif strings.ContainsRune(allowed, c) {\n\t\t\tresult.WriteRune(c)\n\t\t} else {\n\t\t\tresult.WriteByte('_')\n\t\t}\n\t}\n\treturn result.String()\n}\n",
+    "description": "URL redirect validation and filename sanitization",
+    "source_repo": "mithril-curated",
+    "source_file": "security/redirect.go",
+    "quality_score": 93,
+    "license": "MIT"
+  },
+  {
+    "language": "go",
+    "pattern_type": "architecture",
+    "code": "package repository\n\ntype Entity interface {\n\tGetID() string\n}\n\ntype Repository[T Entity] interface {\n\tGet(id string) (*T, error)\n\tSave(entity T) error\n\tDelete(id string) error\n\tList() ([]*T, error)\n}\n\ntype InMemoryRepo[T Entity] struct {\n\tstore map[string]T\n}\n\nfunc NewInMemoryRepo[T Entity]() *InMemoryRepo[T] {\n\treturn &InMemoryRepo[T]{store: make(map[string]T)}\n}\n\nfunc (r *InMemoryRepo[T]) Get(id string) (*T, error) {\n\tif entity, ok := r.store[id]; ok {\n\t\treturn &entity, nil\n\t}\n\treturn nil, nil\n}\n\nfunc (r *InMemoryRepo[T]) Save(entity T) error {\n\tr.store[entity.GetID()] = entity\n\treturn nil\n}\n\nfunc (r *InMemoryRepo[T]) Delete(id string) error {\n\tdelete(r.store, id)\n\treturn nil\n}\n",
+    "description": "Go generic repository pattern with interface constraint",
+    "source_repo": "mithril-curated",
+    "source_file": "architecture/repository.go",
+    "quality_score": 94,
+    "license": "MIT"
+  },
+  {
+    "language": "go",
+    "pattern_type": "pattern",
+    "code": "package retry\n\nimport (\n\t\"context\"\n\t\"time\"\n)\n\ntype Config struct {\n\tMaxAttempts int\n\tDelay       time.Duration\n\tMaxDelay    time.Duration\n}\n\nfunc Do[T any](ctx context.Context, cfg Config, fn func() (T, error)) (T, error) {\n\tvar result T\n\tvar err error\n\tdelay := cfg.Delay\n\tfor attempt := 0; attempt < cfg.MaxAttempts; attempt++ {\n\t\tresult, err = fn()\n\t\tif err == nil {\n\t\t\treturn result, nil\n\t\t}\n\t\tif attempt < cfg.MaxAttempts-1 {\n\t\t\tselect {\n\t\t\tcase <-ctx.Done():\n\t\t\t\treturn result, ctx.Err()\n\t\t\tcase <-time.After(delay):\n\t\t\t\tdelay *= 2\n\t\t\t\tif delay > cfg.MaxDelay {\n\t\t\t\t\tdelay = cfg.MaxDelay\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\treturn result, err\n}\n",
+    "description": "Context-aware exponential backoff retry with Go generics",
+    "source_repo": "mithril-curated",
+    "source_file": "patterns/retry.go",
+    "quality_score": 92,
+    "license": "MIT"
+  }
+]

@@ -1,0 +1,42 @@
+title: File Tampering - Sensitive System Files Modified
+id: sigma_file_tampering_001
+status: stable
+description: Detects modification of sensitive system files in /etc/ which may indicate persistence or credential manipulation
+author: WARDEN
+date: '2024-01-15'
+tags:
+  - attack.persistence
+  - attack.t1546
+  - attack.t1546.008
+  - attack.privilege_escalation
+  - attack.t1548
+
+detection:
+  selection_etc_passwd:
+    syscall: write
+    filename|startswith: '/etc/passwd'
+  selection_etc_shadow:
+    syscall: write
+    filename|startswith: '/etc/shadow'
+  selection_etc_group:
+    syscall: write
+    filename|startswith: '/etc/group'
+  selection_etc_gshadow:
+    syscall: write
+    filename|startswith: '/etc/gshadow'
+  selection_ssh_authorized_keys:
+    syscall: write
+    filename|contains: '/authorized_keys'
+  selection_ssh_host_keys:
+    syscall: write
+    filename|contains: '/ssh/ssh_host'
+  condition: selection_etc_passwd or selection_etc_shadow or selection_etc_group or selection_etc_gshadow or selection_ssh_authorized_keys or selection_ssh_host_keys
+
+level: critical
+falsepositives:
+  - 'System updates or package management'
+  - 'Legitimate user management via standard tools'
+
+references:
+  - 'https://attack.mitre.org/techniques/T1546/'
+  - 'https://github.com/SigmaHQ/sigma/blob/master/rules/file_event/file_event_linux_azucar.yml'

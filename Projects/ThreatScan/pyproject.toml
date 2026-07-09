@@ -1,0 +1,19 @@
+[project]
+name = "threatscan"
+version = "0.1.0"
+description = "5-layer pre-execution file scanner — VT, ClamAV, AST, LLM, YARA"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]",
+    "httpx>=0.27.0",
+    "pydantic>=2.9",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "httpx"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"

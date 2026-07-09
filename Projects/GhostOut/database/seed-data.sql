@@ -1,0 +1,175 @@
+-- ============================================
+-- COMMERCIAL DATA BROKER SEED DATA
+-- Add these records to your brokers table
+-- ============================================
+
+USE privacy_guardian;
+
+INSERT INTO brokers (
+    broker_name, 
+    canonical_domain, 
+    optout_method, 
+    optout_url,
+    optout_email, 
+    optout_phone,
+    optout_postal_address,
+    requires_verification,
+    requires_captcha,
+    notes,
+    priority,
+    confidence,
+    is_active
+) VALUES
+(
+    'Acxiom',
+    'acxiom.com',
+    'web_form',
+    'https://www.acxiom.com/optout/',
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'Major data broker. Online opt-out form available.',
+    'high',
+    0.95,
+    TRUE
+),
+(
+    'Experian',
+    'experian.com',
+    'web_form',
+    'https://www.experian.com/help/opt-out.html',
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'Credit bureau and data broker. Online opt-out available.',
+    'high',
+    0.95,
+    TRUE
+),
+(
+    'Equifax',
+    'equifax.com',
+    'web_form',
+    'https://www.equifax.com/personal/credit-report-services/opt-out/',
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'Credit bureau. Multiple opt-out pages for different services.',
+    'high',
+    0.95,
+    TRUE
+),
+(
+    'TransUnion',
+    'transunion.com',
+    'web_form',
+    'https://www.transunion.com/credit-reports/opt-out',
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'Credit bureau. Offers opt-out for marketing and data sharing.',
+    'high',
+    0.95,
+    TRUE
+),
+(
+    'LexisNexis',
+    'lexisnexis.com',
+    'postal',
+    NULL,
+    NULL,
+    NULL,
+    'LexisNexis Consumer Center\nP.O. Box 105108\nAtlanta, GA 30348-5108',
+    TRUE,
+    FALSE,
+    'Requires written request via postal mail. High priority legal/data broker.',
+    'critical',
+    0.90,
+    TRUE
+),
+(
+    'Intelius',
+    'intelius.com',
+    'web_form',
+    'https://www.intelius.com/opt-out',
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'People search site. Online opt-out form available.',
+    'high',
+    0.90,
+    TRUE
+),
+(
+    'Spokeo',
+    'spokeo.com',
+    'web_form',
+    'https://www.spokeo.com/opt_out/new',
+    NULL,
+    NULL,
+    NULL,
+    TRUE,
+    FALSE,
+    'People search aggregator. Email verification required.',
+    'high',
+    0.90,
+    TRUE
+),
+(
+    'Whitepages',
+    'whitepages.com',
+    'web_form',
+    'https://support.whitepages.com/hc/en-us/articles/115010106866-How-do-I-edit-or-remove-a-personal-listing-',
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'Directory service. Can suppress listings online.',
+    'high',
+    0.90,
+    TRUE
+),
+(
+    'BeenVerified',
+    'beenverified.com',
+    'web_form',
+    'https://www.beenverified.com/opt-out',
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'Background check service. Online opt-out available.',
+    'high',
+    0.90,
+    TRUE
+),
+(
+    'TruthFinder',
+    'truthfinder.com',
+    'web_form',
+    'https://www.truthfinder.com/opt-out/',
+    NULL,
+    NULL,
+    NULL,
+    FALSE,
+    FALSE,
+    'Background check service. Online form required.',
+    'high',
+    0.90,
+    TRUE
+);
+
+SELECT 'Commercial data broker seed data inserted successfully' as status;
+SELECT CONCAT('Total brokers: ', COUNT(*)) as summary FROM brokers;

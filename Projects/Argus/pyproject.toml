@@ -1,0 +1,31 @@
+[project]
+name = "argus"
+version = "0.1.0"
+description = "ARGUS Security Intelligence Platform"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "aiomysql>=0.2.0",
+    "sqlalchemy>=2.0.0",
+    "httpx>=0.28.0",
+    "litellm>=1.0.0",
+    "python-telegram-bot>=21.0",
+    "aiosmtplib>=3.0.0",
+    "email-validator>=2.2.0",
+    "python-dotenv>=1.0.0",
+    "tenacity>=9.0.0",
+    "orjson>=3.10.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "httpx>=0.28.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

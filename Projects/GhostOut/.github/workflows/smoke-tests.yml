@@ -1,0 +1,101 @@
+name: GhostOut Smoke Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -q fastapi uvicorn pydantic httpx
+
+      - name: Smoke test — imports
+        run: |
+          cd /home/workspace/Projects/GhostOut/src
+          python3 -c "
+          import sys
+          sys.path.insert(0, '.')
+          from api.main import app
+          from models import (
+              IdentityInput, DataBroker, ScanRequest, ScanResponse,
+              DashboardSummary, RemovalFramework, RemovalStatus,
+              BrokerCategory, ScanStatus, RiskLevel,
+          )
+          from scanners.broker_registry import BROKERS, get_broker
+          from scanners.removal_generator import generate_request, build_scan_summary
+          print('All imports OK')
+          print(f'Broker count: {len(BROKERS)}')
+          print(f'AlertType members: {len(RiskLevel.__members__)} risk levels')
+          "
+
+      - name: Smoke test — API app loads
+        run: |
+          cd /home/workspace/Projects/GhostOut/src
+          python3 -c "
+          import sys; sys.path.insert(0, '.')
+          from api.main import app
+          routes = [r.path for r in app.routes if not r.path.startswith('/openapi')]
+          assert '/health' in routes, 'health route missing'
+          assert '/brokers' in routes, 'brokers route missing'
+          assert '/scan' in routes, 'scan route missing'
+          assert '/dashboard/summary' in routes, 'summary route missing'
+          assert len(routes) >= 12, f'Expected 12+ routes, got {len(routes)}'
+          print(f'FastAPI app loaded with {len(routes)} routes: PASS')
+          "
+
+      - name: Smoke test — broker registry
+        run: |
+          cd /home/workspace/Projects/GhostOut/src
+          python3 -c "
+          import sys; sys.path.insert(0, '.')
+          from scanners.broker_registry import BROKERS, get_broker
+          assert len(BROKERS) >= 10, f'Expected 10+ brokers, got {len(BROKERS)}'
+          spokeo = get_broker('spokeo')
+          assert spokeo is not None, 'spokeo broker not found'
+          assert spokeo.category.value == 'people_search', f'Wrong category: {spokeo.category}'
+          acxiom = get_broker('acxiom')
+          assert acxiom is not None, 'acxiom broker not found'
+          print(f'Broker registry: {len(BROKERS)} brokers, PASS')
+          "
+
+      - name: Smoke test — removal generator
+        run: |
+          cd /home/workspace/Projects/GhostOut/src
+          python3 -c "
+          import sys; sys.path.insert(0, '.')
+          from scanners.broker_registry import get_broker
+          from scanners.removal_generator import generate_request, generate_email_body, generate_email_subject
+          from models import IdentityInput
+          broker = get_broker('spokeo') or get_broker('acxiom')
+          assert broker is not None, 'No test broker found'
+          identity = IdentityInput(
+              full_name='Jane Doe',
+              email='jane@example.com',
+              phone='555-123-4567',
+              city='San Francisco',
+              state='CA',
+              zip_code='94102',
+          )
+          req = generate_request(broker, identity, 'test-req-001')
+          assert req.broker_id == broker.id, f'Wrong broker_id: {req.broker_id}'
+          assert req.framework == broker.framework, f'Wrong framework: {req.framework}'
+          body = generate_email_body(broker, identity)
+          assert len(body) > 50, f'Body too short: {len(body)}'
+          subject = generate_email_subject(broker, identity)
+          assert len(subject) > 5, f'Subject too short: {subject}'
+          print(f'Removal generator: PASS ({req.framework.value})')
+          "

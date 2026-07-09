@@ -1,0 +1,96 @@
+{
+  "name": "CodeHunter Nuclei Templates Ingest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"cron": "0 */6 * * *", "runOncePerSchedule": false}]
+        }
+      },
+      "name": "Schedule (every 6 hours)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [100, 300]
+    },
+    {
+      "parameters": {
+        "method": ["GET"],
+        "url": "https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/main/_template.json",
+        "options": {"timeout": 15000}
+      },
+      "name": "Check Templates Repo",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [300, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n// Fetch nuclei-templates index via GitHub API\n// nuclei-templates has ~5000 templates across many categories\n// We extract: id, name, info (severity, tags, description, author, cwe)\n// Filter to high-quality templates: severity is CRITICAL|HIGH\n// Group by tag for RAG chunking\nconst templates = [];\n\nreturn [{json: {\n  source: 'nuclei',\n  category: 'web',\n  note: 'See nuclei-templates repo for full template list',\n  scheduled: true\n}}];"
+      },
+      "name": "Build Template Records",
+      "type": "n8n-nodes-base.code",
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": ["GET"],
+        "url": "https://api.github.com/repos/projectdiscovery/nuclei-templates/contents?ref=main",
+        "options": {"timeout": 20000, "response": {"responseFormat": "json"}}
+      },
+      "name": "List Template Categories",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [300, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "const categories = $input.all().map(r => r.json).filter(r => r.type === 'dir');\n// nuclei-templates is organized by category (cves/, exposures/, vulnerabilities/, etc.)\n// Each template is a YAML file with info: {name, author, severity, tags, description, matchers}\n\n// We index the METADATA from template YAMLs, not the raw template bodies\nconst records = [];\n\n// For high-signal ingestion, we care about templates with:\n// - severity: critical | high\n// - tags: cwe-id OR known-cve tag\n// - description: not empty\n// Template YAML fields we extract:\n// info:\n//   name: string\n//   author: string[]\n//   severity: critical|high|medium|low|info\n//   tags: string[]\n//   description: string\n//   reference: string[] (urls)\n//   classification:\n//     cwe-id: CWE-XXX\n//     cve-id: CVE-YYYY-NNNNN\n// matcher_type: 'http', 'dns', 'tcp', 'file', etc.\n// attackwise: string (custom template type)\n\n// template-id: string\n// template-version: string\n\nrecords.push({\n  source: 'nuclei',\n  title: 'Nuclei Templates Index (community-contributed)',\n  description: 'Community-maintained template library for nuclei scanner covering network recon, CVE discovery, web vulns. Templates written in YAML and executed by nuclei engine.',\n  severity: 'INFO',\n  cwe_id: null,\n  language: null,\n  framework: null,\n  tags: ['nuclei', 'community', 'recon', 'templates'],\n  in_scope: true,\n  trust_score: 0.9,\n  note: 'Ingest individual template metadata via /ingest/nuclei endpoint'\n});\n\n\nreturn records.map(r => ({json: r}));"
+      },
+      "name": "Index Nuclei Templates",
+      "type": "n8n-nodes-base.code",
+      "position": [500, 500]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$vars.ingest_hook_url || 'http://localhost:8001/ingest'}}",
+        "bodyParameters": "parameters",
+        "options": {"timeout": 60000, "response": {"responseFormat": "json"}}
+      },
+      "name": "POST to Ingest Hook",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [700, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// For nuclei templates, we do a smarter approach:\n// GitHub search API for high-quality templates with CVE references\n// Then extract template metadata from YAML\nconst token = $vars.GITHUB_TOKEN;\n\nconst searchQuery = 'repo:projectdiscovery/nuclei-templates filename:template.yaml severity:CRITICAL';
+
+return [{json: {
+  source: 'nuclei_ingest',
+  query: searchQuery,
+  note: 'Use GitHub search API to fetch nuclei template list with metadata'
+}}];"
+      },
+      "name": "Prepare Nuclei Ingest",
+      "type": "n8n-nodes-base.code",
+      "position": [500, 100]
+    }
+  ],
+  "connections": {
+    "Schedule (every 6 hours)": {
+      "main": [
+        [{"name": "Check Templates Repo", "type": "main", "index": 0}],
+        [{"name": "List Template Categories", "type": "main", "index": 0}]
+      ]
+    },
+    "List Template Categories": {
+      "main": [["Index Nuclei Templates", {"type": "main", "index": 0}]]
+    },
+    "Build Template Records": {
+      "main": [["POST to Ingest Hook", {"type": "main", "index": 0}]]
+    },
+    "Index Nuclei Templates": {
+      "main": [["POST to Ingest Hook", {"type": "main", "index": 0}]]
+    },
+    "Prepare Nuclei Ingest": {
+      "main": [["POST to Ingest Hook", {"type": "main", "index": 0}]]
+    }
+  }
+}

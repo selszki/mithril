@@ -1,0 +1,33 @@
+# CipherGate — Docker Compose
+version: "3.9"
+services:
+  ciphergate:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8070:8070"
+    environment:
+      - PORT=8070
+      - CIPHERGATE_DB=/data/ciphergate.db
+      - ETH_RPC_URL=${ETH_RPC_URL}
+      - ETH_CHAIN_ID=${ETH_CHAIN_ID:-42161}
+      - CONTRACT_ADDRESS=${CONTRACT_ADDRESS}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
+    volumes:
+      - ciphergate-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8070/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - ciphergate-net
+
+networks:
+  ciphergate-net:
+    name: ciphergate_internal
+    external: true
+
+volumes:
+  ciphergate-data:

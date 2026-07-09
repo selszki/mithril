@@ -1,0 +1,98 @@
+{
+  "name": "CodeHunter Watchtower — Periodic CVE Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"cron": "0 8 * * 1", "runOncePerSchedule": false}]
+        }
+      },
+      "name": "Weekly Monday 8 AM UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [100, 300]
+    },
+    {
+      "parameters": {
+        "method": ["GET"],
+        "url": "https://services.nvd.nist.gov/rest/json/cves/2.0/?resultsPerPage=50&pubStartDate={{Date.now() - 7 * 24 * 60 * 60 * 1000}}",
+        "options": {"timeout": 30000, "response": {"responseFormat": "json"}}
+      },
+      "name": "NVD This Week",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [300, 200]
+    },
+    {
+      "parameters": {
+        "method": ["GET"],
+        "url": "https://api.github.com/advisories?affects=[*]&per_page=50&published_after={{Date.now() - 7 * 24 * 60 * 60 * 1000}}",
+        "options": {"timeout": 20000, "response": {"responseFormat": "json"}}
+      },
+      "name": "GHSA This Week",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [300, 400]
+    },
+    {
+      "parameters": {
+        "method": ["GET"],
+        "url": "https://api.cvedb.goog/rest/json/cves/2.0/?resultsPerPage=20&pubStartDate={{Date.now() - 7 * 24 * 60 * 60 * 1000}}&cvssV3Severity=HIGH",
+        "options": {"timeout": 20000, "response": {"responseFormat": "json"}}
+      },
+      "name": "CVE-DB High Severity",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [300, 600]
+    },
+    {
+      "parameters": {
+        "jsCode": "const nvdData = $input.item(0)?.json?.vulnerabilities || [];\nconst ghsaData = $input.item(1)?.json || [];\nconst cveDb = $input.item(2)?.json?.vulnerabilities || [];\n\nconst critHigh = [];\n\n\nfor (const v of nvdData) {\n  const cve = v.cve;\n  const sev = cve.metrics?.cvssMetricV31?.[0]?.cvssData?.baseSeverity || 'MEDIUM';\n  if (['CRITICAL', 'HIGH'].includes(sev)) {\n    critHigh.push({\n      source: 'nvd',\n      cve_id: cve.id,\n      severity: sev,\n      cvss: cve.metrics?.cvssMetricV31?.[0]?.cvssData?.baseScore || null,\n      title: cve.descriptions?.find(d => d.lang === 'en')?.value?.substring(0, 120) || cve.id,\n      published: cve.published,\n    });\n  }\n}\n\nfor (const adv of ghsaData) {\n  if (['CRITICAL', 'HIGH'].includes(adv.severity || '')) {\n    critHigh.push({\n      source: 'ghsa',\n      cve_id: adv.cve_id || null,\n      severity: adv.severity,\n      cvss: adv.cvss_score || null,\n      title: (adv.ghsa_id + ': ' + (adv.summary || '')).substring(0, 120),\n      published: adv.published_at,\n    });\n  }\n}\n\n// Sort by severity + CVSS\ncritHigh.sort((a, b) => {\n  const sevOrder = {CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1, INFO: 0};\n  const sA = sevOrder[a.severity] || 0;\n  const sB = sevOrder[b.severity] || 0;\n  if (sB !== sA) return sB - sA;\n  return (b.cvss || 0) - (a.cvss || 0);\n});\n\nconst top10 = critHigh.slice(0, 10);\n\n\nreturn [{json: {cves: top10, total: critHigh.length, period: '7 days'}}];"
+      },
+      "name": "Aggregate + Rank",
+      "type": "n8n-nodes-base.code",
+      "position": [500, 350]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst cves = data.cves || [];\nconst token = $vars.TELEGRAM_BOT_TOKEN;\nconst chatId = $vars.TELEGRAM_CHAT_ID;\n\n\nif (!token || !chatId) return [{json: {sent: false, reason: 'no_telegram_config'}}];\n\n\n// Build a structured weekly digest\nconst header = `🛡️ <b>CodeHunter Weekly Watchtower</b>\\n` +\n  `📅 ${new Date().toISOString().split('T')[0]} | ${cves.length} CRITICAL/HIGH CVEs this week\\n\\n`;\n\nconst lines = cves.map((c, i) => {\n  const icon = c.severity === 'CRITICAL' ? '🔴' : '🟠';\n  const cvss = c.cvss ? ` CVSS ${c.cvss}` : '';\n  return `${i+1}. ${icon} <b>${c.cve_id || 'N/A'}</b>${cvss}\\n   ${c.title}\\n   📡 ${c.source}`;\n}).join('\\n\\n');\n\nconst footer = `\\n\\n🤖 CodeHunter | Mithril Security Cooperative`;\n\n\nreturn [{\n  json: {\n    method: 'POST',\n    url: `https://api.telegram.org/bot${token}/sendMessage`,\n    body: {\n      chat_id: chatId,\n      text: header + lines + footer,\n      parse_mode: 'HTML',\n      disable_web_page_preview: true,\n    }\n  }\n}];"
+      },
+      "name": "Build Telegram Digest",
+      "type": "n8n-nodes-base.code",
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$vars.ingest_hook_url || 'http://localhost:8001/ingest'}}",
+        "bodyParameters": "parameters",
+        "options": {"timeout": 60000, "response": {"responseFormat": "json"}}
+      },
+      "name": "Ingest for RAG",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [700, 500]
+    },
+    {
+      "parameters": {
+        "continueOnFail": true
+      },
+      "name": "Send Telegram",
+      "type": "n8n-nodes-base.splitInBatches",
+      "position": [900, 300]
+    }
+  ],
+  "connections": {
+    "Weekly Monday 8 AM UTC": {
+      "main": [
+        [{"name": "NVD This Week", "type": "main", "index": 0}],
+        [{"name": "GHSA This Week", "type": "main", "index": 0}],
+        [{"name": "CVE-DB High Severity", "type": "main", "index": 0}]
+      ]
+    },
+    "Aggregate + Rank": {
+      "main": [
+        [{"name": "Build Telegram Digest", "type": "main", "index": 0}],
+        [{"name": "Ingest for RAG", "type": "main", "index": 0}]
+      ]
+    },
+    "Build Telegram Digest": {
+      "main": [["Send Telegram", {"type": "main", "index": 0}]]
+    }
+  }
+}

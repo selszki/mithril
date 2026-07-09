@@ -1,0 +1,48 @@
+# Production Docker Compose — Sentinel
+version: "3.9"
+services:
+  sentinel:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8040:8040"
+    environment:
+      - PORT=8040
+      - SENTINEL_DB=/data/sentinel.db
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - sentinel-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8040/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - sentinel-net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - sentinel-net
+    volumes:
+      - redis-data:/data
+
+networks:
+  sentinel-net:
+    name: sentinel_internal
+    external: true
+
+volumes:
+  sentinel-data:
+  redis-data:

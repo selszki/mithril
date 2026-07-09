@@ -1,0 +1,8 @@
+FROM node:20-slim
+WORKDIR /app
+COPY ui/package.json .
+RUN npm install
+COPY ui/ .
+RUN npm run build
+EXPOSE 3000
+CMD ["npm", "run", "preview", "--", "--port", "3000", "--host", "0.0.0.0"]

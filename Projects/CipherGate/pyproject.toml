@@ -1,0 +1,13 @@
+[project]
+name = "ciphergate"
+version = "0.1.0"
+description = "MPC-based crypto inheritance — service never holds keys"
+requires-python = ">=3.10"
+dependencies = ["fastapi", "uvicorn", "pydantic", "web3"]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

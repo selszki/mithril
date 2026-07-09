@@ -1,0 +1,952 @@
+{
+  "name": "Privacy Guardian - Automated Data Removal",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerTimes": {
+          "item": [
+            {
+              "mode": "everyMonth",
+              "monthDay": 1,
+              "hour": 9,
+              "minute": 0
+            }
+          ]
+        }
+      },
+      "id": "monthly-trigger",
+      "name": "Monthly Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "profile-data",
+              "name": "profile",
+              "type": "object",
+              "value": "={\n  \"full_name\": $env.PRIVACY_FULL_NAME,\n  \"current_address\": $env.PRIVACY_CURRENT_ADDRESS,\n  \"previous_addresses\": ($env.PRIVACY_PREVIOUS_ADDRESSES || \"\").split(\"|\").filter(Boolean),\n  \"email\": $env.PRIVACY_EMAIL,\n  \"phone\": $env.PRIVACY_PHONE,\n  \"dob\": $env.PRIVACY_DOB,\n  \"city\": $env.PRIVACY_CITY || \"\",\n  \"state\": $env.PRIVACY_STATE || \"\",\n  \"zip\": $env.PRIVACY_ZIP || \"\"\n}"
+            },
+            {
+              "id": "jurisdiction",
+              "name": "jurisdiction",
+              "type": "string",
+              "value": "={{ $env.PRIVACY_JURISDICTION || 'US-CA' }}"
+            },
+            {
+              "id": "legal-basis",
+              "name": "request_basis",
+              "type": "string",
+              "value": "={{ $env.PRIVACY_BASIS || 'CCPA/CPRA' }}"
+            },
+            {
+              "id": "run-id",
+              "name": "run_id",
+              "type": "string",
+              "value": "={{ $now.format('yyyyMMdd-HHmmss') + '-' + Math.random().toString(36).substring(2, 10) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-profile",
+      "name": "Set Profile & Run Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "run_history",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $json.run_id }}",
+            "started_at": "={{ $now.toISO() }}",
+            "status": "running",
+            "jurisdiction": "={{ $json.jurisdiction }}",
+            "request_basis": "={{ $json.request_basis }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "mysql-init-run",
+      "name": "MySQL: Initialize Run",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [680, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM brokers WHERE is_active = TRUE ORDER BY canonical_domain",
+        "options": {}
+      },
+      "id": "mysql-get-existing-brokers",
+      "name": "MySQL: Get Existing Brokers",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [900, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const brokers = items.map(i => i.json);\nconst existingDomains = brokers.map(b => b.canonical_domain).filter(Boolean);\nconst profile = $node['Set Profile & Run Context'].json.profile;\n\nreturn [{ \n  json: { \n    ...$node['Set Profile & Run Context'].json,\n    existingDomains,\n    existingBrokerCount: brokers.length,\n    searchDate: new Date().toISOString()\n  } \n}];"
+      },
+      "id": "prepare-discovery-context",
+      "name": "Prepare Discovery Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 400]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an expert privacy compliance researcher specializing in data broker discovery and CCPA/GDPR compliance.\n\n**MISSION**: Discover NEW data brokers not in our existing database and determine their official opt-out procedures.\n\n**CONTEXT**:\n- Jurisdiction: {{ $json.jurisdiction }}\n- Legal Basis: {{ $json.request_basis }}\n- Search Date: {{ $json.searchDate }}\n- Existing Brokers ({{ $json.existingBrokerCount }} total): {{ $json.existingDomains.slice(0, 20).join(', ') }}{{ $json.existingDomains.length > 20 ? '... (and ' + ($json.existingDomains.length - 20) + ' more)' : '' }}\n\n**SEARCH STRATEGY**:\n1. Search for: \"data broker opt out 2024 2025\", \"people search sites removal\", \"background check opt out\", \"CCPA data broker list\"\n2. Cross-reference multiple privacy organization lists (EFF, Privacy Rights Clearinghouse, DeleteMe, Incogni competitor lists)\n3. Check recent news about new data brokers or acquisitions\n4. Look for brokers in specialized niches: rental screening, employment background checks, tenant screening, dating background checks\n\n**FOR EACH NEW BROKER**:\n1. Verify canonical domain (primary website)\n2. Identify opt-out method:\n   - **email**: Direct email contact accepted\n   - **web_form**: Online form (note if CAPTCHA required)\n   - **phone**: Phone call required\n   - **postal**: Physical mail required\n   - **manual**: Requires account creation or multi-step manual process\n   - **api**: Programmatic API available\n   - **unknown**: Method unclear from sources\n\n3. Collect details:\n   - Official opt-out URL (direct link, not homepage)\n   - Contact email (if applicable)\n   - Contact phone (if applicable)\n   - Whether email verification is required\n   - Whether CAPTCHA is present\n   - Typical response time in days\n   - Any special requirements (ID verification, etc.)\n\n4. Assess confidence (0.0-1.0):\n   - 0.9-1.0: Multiple official sources, clear instructions\n   - 0.7-0.89: Official source + community verification\n   - 0.5-0.69: Single source or unclear instructions\n   - <0.5: Unverified or conflicting information\n\n**IMPORTANT FILTERING**:\n- ONLY return brokers with domains NOT in the existing list\n- Prioritize brokers with email or web_form methods (automatable)\n- Focus on US-based brokers for CCPA compliance\n- Verify the broker actually collects personal data (not just business data)\n\n**OUTPUT**: Return strictly valid JSON matching the schema. Aim for 5-15 new high-quality brokers per run.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a meticulous researcher. Verify all information from official sources. Never fabricate contact details. If uncertain about a detail, mark it as null and note the uncertainty. Respect robots.txt and never suggest bypassing authentication or CAPTCHAs. Focus on legal, ethical opt-out procedures only."
+        }
+      },
+      "id": "ai-discovery-agent",
+      "name": "AI Agent: Discover New Brokers",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [1340, 400]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o"
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 4000
+        }
+      },
+      "id": "openai-model",
+      "name": "OpenAI GPT-4o (Discovery)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [1340, 600]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "searxng-tool",
+      "name": "SearXNG Web Search",
+      "type": "@n8n/n8n-nodes-langchain.toolSearXng",
+      "typeVersion": 1,
+      "position": [1500, 600]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"search_summary\": {\n      \"type\": \"string\",\n      \"description\": \"Brief summary of search results and methodology\"\n    },\n    \"new_brokers\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"broker_name\": { \"type\": \"string\" },\n          \"canonical_domain\": { \"type\": \"string\" },\n          \"aliases\": {\n            \"type\": \"array\",\n            \"items\": { \"type\": \"string\" }\n          },\n          \"optout_method\": {\n            \"type\": \"string\",\n            \"enum\": [\"email\", \"web_form\", \"api\", \"postal\", \"phone\", \"manual\", \"unknown\"]\n          },\n          \"optout_url\": { \"type\": [\"string\", \"null\"] },\n          \"optout_email\": { \"type\": [\"string\", \"null\"] },\n          \"optout_phone\": { \"type\": [\"string\", \"null\"] },\n          \"notes\": { \"type\": \"string\" },\n          \"requires_verification\": { \"type\": \"boolean\" },\n          \"requires_captcha\": { \"type\": \"boolean\" },\n          \"average_response_days\": { \"type\": [\"integer\", \"null\"] },\n          \"sources\": {\n            \"type\": \"array\",\n            \"items\": { \"type\": \"string\" }\n          },\n          \"confidence\": {\n            \"type\": \"number\",\n            \"minimum\": 0,\n            \"maximum\": 1\n          }\n        },\n        \"required\": [\n          \"broker_name\",\n          \"canonical_domain\",\n          \"optout_method\",\n          \"notes\",\n          \"sources\",\n          \"confidence\"\n        ]\n      }\n    }\n  },\n  \"required\": [\"search_summary\", \"new_brokers\"]\n}"
+      },
+      "id": "structured-output",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [1660, 600]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract and validate new brokers from AI response\nconst output = $json.output || $json;\nconst newBrokers = output.new_brokers || [];\nconst summary = output.search_summary || 'Discovery completed';\n\n// Log summary\nconsole.log('Discovery Summary:', summary);\nconsole.log('New Brokers Found:', newBrokers.length);\n\n// Validate and clean each broker\nconst validBrokers = newBrokers\n  .filter(b => b.canonical_domain && b.broker_name)\n  .map(broker => ({\n    json: {\n      ...broker,\n      aliases: JSON.stringify(broker.aliases || []),\n      sources: JSON.stringify(broker.sources || []),\n      requires_verification: broker.requires_verification || false,\n      requires_captcha: broker.requires_captcha || false,\n      average_response_days: broker.average_response_days || null,\n      discovered_at: new Date().toISOString(),\n      discovery_run_id: $node['Set Profile & Run Context'].json.run_id\n    }\n  }));\n\nif (validBrokers.length === 0) {\n  console.log('No new brokers discovered in this run');\n}\n\nreturn validBrokers;"
+      },
+      "id": "extract-validate-brokers",
+      "name": "Extract & Validate New Brokers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 400]
+    },
+    {
+      "parameters": {
+        "options": {
+          "batchSize": 1,
+          "reset": false
+        }
+      },
+      "id": "loop-new-brokers",
+      "name": "Loop: Process New Brokers",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [1780, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT id FROM brokers WHERE canonical_domain = '{{ $json.canonical_domain }}' LIMIT 1",
+        "options": {}
+      },
+      "id": "mysql-check-broker-exists",
+      "name": "MySQL: Check If Broker Exists",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [2000, 400],
+      "alwaysOutputData": true,
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "broker-exists-check",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "number",
+                "operation": "exists"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-broker-exists",
+      "name": "IF: Broker Already Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2220, 400]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "brokers",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "broker_name": "={{ $json.broker_name }}",
+            "canonical_domain": "={{ $json.canonical_domain }}",
+            "aliases": "={{ $json.aliases }}",
+            "sources": "={{ $json.sources }}",
+            "optout_method": "={{ $json.optout_method }}",
+            "optout_url": "={{ $json.optout_url || null }}",
+            "optout_email": "={{ $json.optout_email || null }}",
+            "optout_phone": "={{ $json.optout_phone || null }}",
+            "notes": "={{ $json.notes }}",
+            "confidence": "={{ $json.confidence }}",
+            "is_active": "true",
+            "requires_verification": "={{ $json.requires_verification }}",
+            "requires_captcha": "={{ $json.requires_captcha }}",
+            "average_response_days": "={{ $json.average_response_days }}",
+            "last_discovered_at": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "mysql-create-broker",
+      "name": "MySQL: Create New Broker",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [2440, 520],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "table": "brokers",
+        "updateKey": "canonical_domain",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "broker_name": "={{ $json.broker_name }}",
+            "aliases": "={{ $json.aliases }}",
+            "sources": "={{ $json.sources }}",
+            "optout_method": "={{ $json.optout_method }}",
+            "optout_url": "={{ $json.optout_url || null }}",
+            "optout_email": "={{ $json.optout_email || null }}",
+            "optout_phone": "={{ $json.optout_phone || null }}",
+            "notes": "={{ $json.notes }}",
+            "confidence": "={{ $json.confidence }}",
+            "requires_verification": "={{ $json.requires_verification }}",
+            "requires_captcha": "={{ $json.requires_captcha }}",
+            "average_response_days": "={{ $json.average_response_days }}",
+            "last_discovered_at": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "mysql-update-broker",
+      "name": "MySQL: Update Existing Broker",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [2440, 280],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "audit_log",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $node['Set Profile & Run Context'].json.run_id }}",
+            "action": "={{ $json.id ? 'broker_updated' : 'broker_created' }}",
+            "status": "success",
+            "details": "={{ JSON.stringify({ broker_name: $json.broker_name, domain: $json.canonical_domain, method: $json.optout_method }) }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "mysql-log-broker-upsert",
+      "name": "MySQL: Log Broker Upsert",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [2660, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "merge-upsert-result",
+      "name": "Merge Back to Loop",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [2880, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT b.*, COUNT(dr.id) as total_attempts, SUM(CASE WHEN dr.status = 'completed' THEN 1 ELSE 0 END) as successful_attempts FROM brokers b LEFT JOIN deletion_requests dr ON b.id = dr.broker_id WHERE b.is_active = TRUE GROUP BY b.id ORDER BY b.canonical_domain",
+        "options": {}
+      },
+      "id": "mysql-get-all-active-brokers",
+      "name": "MySQL: Get All Active Brokers (with stats)",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [3100, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "batchSize": 1,
+          "reset": false
+        }
+      },
+      "id": "loop-all-brokers-monthly",
+      "name": "Loop: Monthly Opt-Out Requests",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [3320, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Attach run context and profile to each broker\nconst broker = $json;\nconst profile = $node['Set Profile & Run Context'].json.profile;\nconst runId = $node['Set Profile & Run Context'].json.run_id;\nconst requestBasis = $node['Set Profile & Run Context'].json.request_basis;\n\nreturn [{\n  json: {\n    ...broker,\n    profile,\n    run_id: runId,\n    request_basis: requestBasis,\n    request_timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "attach-request-context",
+      "name": "Attach Request Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3540, 400]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "deletion_requests",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $json.run_id }}",
+            "broker_id": "={{ $json.id }}",
+            "broker_domain": "={{ $json.canonical_domain }}",
+            "broker_name": "={{ $json.broker_name }}",
+            "method": "={{ $json.optout_method }}",
+            "status": "queued",
+            "attempt": "1",
+            "max_attempts": "3",
+            "request_data": "={{ JSON.stringify($json.profile) }}",
+            "queued_at": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "mysql-create-request-log",
+      "name": "MySQL: Create Request Log",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [3760, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "method-email",
+                    "leftValue": "={{ $json.optout_method }}",
+                    "rightValue": "email",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "email"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "method-web-form",
+                    "leftValue": "={{ $json.optout_method }}",
+                    "rightValue": "web_form",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "web_form"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "method-phone",
+                    "leftValue": "={{ $json.optout_method }}",
+                    "rightValue": "phone",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "phone"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "switch-optout-method",
+      "name": "Switch: Opt-Out Method",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [3980, 400]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.profile.email }}",
+        "toEmail": "={{ $json.optout_email }}",
+        "subject": "=CCPA Data Deletion Request - {{ $json.profile.full_name }}",
+        "emailFormat": "html",
+        "message": "=<!DOCTYPE html>\n<html>\n<head>\n    <meta charset=\"UTF-8\">\n    <style>\n        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n        .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n        .header { background-color: #f4f4f4; padding: 20px; border-radius: 5px; }\n        .content { padding: 20px 0; }\n        .footer { margin-top: 30px; padding-top: 20px; border-top: 1px solid #ddd; font-size: 12px; color: #666; }\n        .data-section { background-color: #f9f9f9; padding: 15px; border-left: 4px solid #007bff; margin: 15px 0; }\n        .legal { font-size: 11px; margin-top: 20px; color: #888; }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <div class=\"header\">\n            <h2>Data Deletion & Opt-Out Request</h2>\n            <p><strong>Request Date:</strong> {{ $now.format('MMMM d, yyyy') }}</p>\n            <p><strong>Legal Basis:</strong> {{ $json.request_basis }}</p>\n        </div>\n        \n        <div class=\"content\">\n            <p>To Whom It May Concern,</p>\n            \n            <p>I am writing to exercise my rights under the California Consumer Privacy Act (CCPA) as amended by the California Privacy Rights Act (CPRA), specifically:</p>\n            \n            <ul>\n                <li><strong>Right to Deletion</strong> (Civil Code § 1798.105)</li>\n                <li><strong>Right to Opt-Out of Sale/Sharing</strong> (Civil Code § 1798.120)</li>\n            </ul>\n            \n            <p>I hereby request that {{ $json.broker_name }} immediately:</p>\n            <ol>\n                <li>Delete all personal information associated with my identity</li>\n                <li>Cease the sale or sharing of my personal information</li>\n                <li>Notify any third parties with whom my data was shared to delete my information</li>\n            </ol>\n            \n            <div class=\"data-section\">\n                <h3>Personal Information to be Deleted:</h3>\n                <ul>\n                    <li><strong>Full Name:</strong> {{ $json.profile.full_name }}</li>\n                    <li><strong>Email Address:</strong> {{ $json.profile.email }}</li>\n                    <li><strong>Phone Number:</strong> {{ $json.profile.phone }}</li>\n                    <li><strong>Current Address:</strong> {{ $json.profile.current_address }}</li>\n                    {{ $json.profile.previous_addresses.length > 0 ? '<li><strong>Previous Addresses:</strong><ul>' + $json.profile.previous_addresses.map(addr => '<li>' + addr + '</li>').join('') + '</ul></li>' : '' }}\n                    {{ $json.profile.dob ? '<li><strong>Date of Birth:</strong> ' + $json.profile.dob + '</li>' : '' }}\n                </ul>\n            </div>\n            \n            <p><strong>Confirmation Required:</strong> Please confirm in writing when my data has been deleted and when third parties have been notified of this deletion request.</p>\n            \n            <p><strong>Response Timeline:</strong> Under CCPA § 1798.105(c), you must comply with this verifiable consumer request within 45 days of receipt, with the possibility of one 45-day extension if reasonably necessary.</p>\n            \n            <p>If you need additional information to verify my identity, please contact me at this email address.</p>\n            \n            <p>Thank you for your prompt attention to this matter.</p>\n            \n            <p>Sincerely,<br>\n            {{ $json.profile.full_name }}</p>\n        </div>\n        \n        <div class=\"footer\">\n            <p><strong>Reference Number:</strong> {{ $json.run_id }}</p>\n            <div class=\"legal\">\n                <p><strong>Legal Notice:</strong> This is a formal request under the California Consumer Privacy Act (CCPA) as amended by the California Privacy Rights Act (CPRA). Failure to comply may result in enforcement action by the California Attorney General and/or the California Privacy Protection Agency. California Civil Code §§ 1798.100-1798.199.</p>\n            </div>\n        </div>\n    </div>\n</body>\n</html>",
+        "options": {
+          "ccEmail": "={{ $env.PRIVACY_CC_EMAIL || '' }}",
+          "replyTo": "={{ $json.profile.email }}"
+        }
+      },
+      "id": "send-email-optout",
+      "name": "Send Email Opt-Out Request",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [4200, 200],
+      "credentials": {
+        "smtp": {
+          "id": "YOUR_SMTP_CREDENTIALS_ID",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.optout_url }}",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ $json.profile.full_name }}"
+            },
+            {
+              "name": "email",
+              "value": "={{ $json.profile.email }}"
+            },
+            {
+              "name": "address",
+              "value": "={{ $json.profile.current_address }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          }
+        }
+      },
+      "id": "http-web-form-optout",
+      "name": "HTTP: Web Form Opt-Out (Basic Template)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4200, 400]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.profile.email }}",
+        "toEmail": "={{ $env.PRIVACY_NOTIFY_EMAIL || $json.profile.email }}",
+        "subject": "=⚠️ Manual Opt-Out Required: {{ $json.broker_name }}",
+        "emailFormat": "html",
+        "message": "=<!DOCTYPE html>\n<html>\n<head>\n    <meta charset=\"UTF-8\">\n    <style>\n        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n        .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n        .alert { background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 15px 0; }\n        .broker-info { background-color: #f4f4f4; padding: 15px; border-radius: 5px; margin: 15px 0; }\n        .action-required { background-color: #d1ecf1; border-left: 4px solid #0c5460; padding: 15px; margin: 15px 0; }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <h2>⚠️ Manual Opt-Out Intervention Required</h2>\n        \n        <div class=\"alert\">\n            <p><strong>Broker requires manual intervention for opt-out request</strong></p>\n            <p>The following broker cannot be automated due to: {{ $json.optout_method === 'web_form' && $json.requires_captcha ? 'CAPTCHA requirement' : $json.optout_method === 'phone' ? 'phone call requirement' : $json.optout_method === 'postal' ? 'postal mail requirement' : 'manual process requirement' }}</p>\n        </div>\n        \n        <div class=\"broker-info\">\n            <h3>Broker Details</h3>\n            <ul>\n                <li><strong>Broker Name:</strong> {{ $json.broker_name }}</li>\n                <li><strong>Domain:</strong> {{ $json.canonical_domain }}</li>\n                <li><strong>Opt-Out Method:</strong> {{ $json.optout_method }}</li>\n                {{ $json.optout_url ? '<li><strong>Opt-Out URL:</strong> <a href=\"' + $json.optout_url + '\">' + $json.optout_url + '</a></li>' : '' }}\n                {{ $json.optout_email ? '<li><strong>Email:</strong> ' + $json.optout_email + '</li>' : '' }}\n                {{ $json.optout_phone ? '<li><strong>Phone:</strong> ' + $json.optout_phone + '</li>' : '' }}\n                {{ $json.requires_captcha ? '<li><strong>⚠️ Requires CAPTCHA:</strong> Yes</li>' : '' }}\n                {{ $json.requires_verification ? '<li><strong>⚠️ Requires Email Verification:</strong> Yes</li>' : '' }}\n            </ul>\n        </div>\n        \n        <div class=\"action-required\">\n            <h3>📋 Action Required</h3>\n            <p><strong>Instructions:</strong></p>\n            <p>{{ $json.notes }}</p>\n            \n            <p><strong>Personal Information to Submit:</strong></p>\n            <ul>\n                <li>Name: {{ $json.profile.full_name }}</li>\n                <li>Email: {{ $json.profile.email }}</li>\n                <li>Phone: {{ $json.profile.phone }}</li>\n                <li>Address: {{ $json.profile.current_address }}</li>\n            </ul>\n        </div>\n        \n        <p><strong>Run ID:</strong> {{ $json.run_id }}</p>\n        <p><strong>Timestamp:</strong> {{ $now.format('MMMM d, yyyy h:mm a') }}</p>\n    </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "notify-manual-required",
+      "name": "Notify: Manual Intervention Required",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [4200, 600],
+      "credentials": {
+        "smtp": {
+          "id": "YOUR_SMTP_CREDENTIALS_ID",
+          "name": "SMTP Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "status-result",
+              "name": "_result_status",
+              "type": "string",
+              "value": "sent"
+            },
+            {
+              "id": "response-snapshot",
+              "name": "_response_snapshot",
+              "type": "string",
+              "value": "=Email sent successfully to {{ $json.optout_email }}"
+            },
+            {
+              "id": "completed-at",
+              "name": "_completed_at",
+              "type": "string",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "id": "set-status-email-sent",
+      "name": "Set: Status Email Sent",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [4420, 200]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "status-result",
+              "name": "_result_status",
+              "type": "string",
+              "value": "={{ $json.statusCode >= 200 && $json.statusCode < 300 ? 'sent' : 'failed' }}"
+            },
+            {
+              "id": "response-snapshot",
+              "name": "_response_snapshot",
+              "type": "string",
+              "value": "={{ JSON.stringify({ statusCode: $json.statusCode, body: ($json.body || '').substring(0, 500) }) }}"
+            },
+            {
+              "id": "completed-at",
+              "name": "_completed_at",
+              "type": "string",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "id": "set-status-web-form-sent",
+      "name": "Set: Status Web Form Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [4420, 400]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "status-result",
+              "name": "_result_status",
+              "type": "string",
+              "value": "manual_required"
+            },
+            {
+              "id": "response-snapshot",
+              "name": "_response_snapshot",
+              "type": "string",
+              "value": "=Manual intervention notification sent for {{ $json.optout_method }} method"
+            },
+            {
+              "id": "completed-at",
+              "name": "_completed_at",
+              "type": "string",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "id": "set-status-manual",
+      "name": "Set: Status Manual Required",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [4420, 600]
+    },
+    {
+      "parameters": {
+        "mode": "mergeByPosition"
+      },
+      "id": "merge-all-statuses",
+      "name": "Merge: All Status Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [4640, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE deletion_requests SET status = '{{ $json._result_status }}', last_attempt_at = '{{ $json._completed_at }}', response_snapshot = {{ $json._response_snapshot ? \"'\" + $json._response_snapshot.replace(/'/g, \"''\") + \"'\" : 'NULL' }}, {{ $json._result_status === 'completed' ? \"completed_at = '\" + $json._completed_at + \"',\" : '' }} updated_at = CURRENT_TIMESTAMP WHERE run_id = '{{ $json.run_id }}' AND broker_domain = '{{ $json.canonical_domain }}'",
+        "options": {}
+      },
+      "id": "mysql-update-request-status",
+      "name": "MySQL: Update Request Status",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [4860, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "audit_log",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "run_id": "={{ $json.run_id }}",
+            "broker_id": "={{ $json.id }}",
+            "action": "opt_out_request",
+            "status": "={{ $json._result_status }}",
+            "details": "={{ JSON.stringify({ method: $json.optout_method, broker: $json.broker_name, result: $json._result_status }) }}"
+          }
+        }
+      },
+      "id": "mysql-log-request",
+      "name": "MySQL: Log Request Attempt",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [5080, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 3,
+        "unit": "seconds"
+      },
+      "id": "rate-limit-delay",
+      "name": "Wait: Rate Limit (3s between requests)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [5300, 400],
+      "webhookId": "rate-limit-wait-webhook"
+    },
+    {
+      "parameters": {},
+      "id": "noop-continue-loop",
+      "name": "Continue Loop",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [5520, 400]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE run_history SET completed_at = '{{ $now.toISO() }}', brokers_discovered = (SELECT COUNT(*) FROM brokers WHERE last_discovered_at >= (SELECT started_at FROM run_history WHERE run_id = '{{ $node['Set Profile & Run Context'].json.run_id }}')), requests_sent = (SELECT COUNT(*) FROM deletion_requests WHERE run_id = '{{ $node['Set Profile & Run Context'].json.run_id }}' AND status IN ('sent', 'completed')), requests_failed = (SELECT COUNT(*) FROM deletion_requests WHERE run_id = '{{ $node['Set Profile & Run Context'].json.run_id }}' AND status = 'failed'), requests_manual = (SELECT COUNT(*) FROM deletion_requests WHERE run_id = '{{ $node['Set Profile & Run Context'].json.run_id }}' AND status = 'manual_required'), status = 'completed' WHERE run_id = '{{ $node['Set Profile & Run Context'].json.run_id }}'",
+        "options": {}
+      },
+      "id": "mysql-finalize-run",
+      "name": "MySQL: Finalize Run History",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [5740, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT rh.run_id, rh.started_at, rh.completed_at, rh.brokers_discovered, rh.requests_sent, rh.requests_failed, rh.requests_manual, rh.status, COUNT(DISTINCT dr.broker_id) as unique_brokers_contacted FROM run_history rh LEFT JOIN deletion_requests dr ON rh.run_id = dr.run_id WHERE rh.run_id = '{{ $node['Set Profile & Run Context'].json.run_id }}' GROUP BY rh.run_id",
+        "options": {}
+      },
+      "id": "mysql-get-run-summary",
+      "name": "MySQL: Get Run Summary",
+      "type": "n8n-nodes-base.mysql",
+      "typeVersion": 2.4,
+      "position": [5960, 400],
+      "credentials": {
+        "mysql": {
+          "id": "YOUR_MYSQL_CREDENTIALS_ID",
+          "name": "MySQL - Privacy DB"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.PRIVACY_NOTIFY_EMAIL || $node['Set Profile & Run Context'].json.profile.email }}",
+        "toEmail": "={{ $node['Set Profile & Run Context'].json.profile.email }}",
+        "subject": "=✅ Privacy Protection Run Complete - {{ $now.format('MMMM d, yyyy') }}",
+        "emailFormat": "html",
+        "message": "=<!DOCTYPE html>\n<html>\n<head>\n    <meta charset=\"UTF-8\">\n    <style>\n        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n        .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n        .header { background-color: #28a745; color: white; padding: 20px; border-radius: 5px 5px 0 0; }\n        .summary { background-color: #f8f9fa; padding: 20px; border-radius: 0 0 5px 5px; }\n        .stat-box { background-color: white; padding: 15px; margin: 10px 0; border-left: 4px solid #007bff; }\n        .success { border-left-color: #28a745; }\n        .warning { border-left-color: #ffc107; }\n        .danger { border-left-color: #dc3545; }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <div class=\"header\">\n            <h2>✅ Monthly Privacy Protection Complete</h2>\n            <p>Run ID: {{ $json.run_id }}</p>\n        </div>\n        \n        <div class=\"summary\">\n            <h3>📊 Run Summary</h3>\n            \n            <div class=\"stat-box success\">\n                <h4>🆕 New Brokers Discovered</h4>\n                <p style=\"font-size: 24px; margin: 0;\">{{ $json.brokers_discovered || 0 }}</p>\n            </div>\n            \n            <div class=\"stat-box success\">\n                <h4>✉️ Requests Sent Successfully</h4>\n                <p style=\"font-size: 24px; margin: 0;\">{{ $json.requests_sent || 0 }}</p>\n            </div>\n            \n            <div class=\"stat-box warning\">\n                <h4>⚠️ Manual Intervention Required</h4>\n                <p style=\"font-size: 24px; margin: 0;\">{{ $json.requests_manual || 0 }}</p>\n            </div>\n            \n            <div class=\"stat-box danger\">\n                <h4>❌ Failed Requests</h4>\n                <p style=\"font-size: 24px; margin: 0;\">{{ $json.requests_failed || 0 }}</p>\n            </div>\n            \n            <div class=\"stat-box\">\n                <h4>🏢 Total Unique Brokers Contacted</h4>\n                <p style=\"font-size: 24px; margin: 0;\">{{ $json.unique_brokers_contacted || 0 }}</p>\n            </div>\n            \n            <hr>\n            \n            <p><strong>Run Started:</strong> {{ new Date($json.started_at).toLocaleString() }}</p>\n            <p><strong>Run Completed:</strong> {{ new Date($json.completed_at).toLocaleString() }}</p>\n            <p><strong>Duration:</strong> {{ Math.round((new Date($json.completed_at) - new Date($json.started_at)) / 60000) }} minutes</p>\n            \n            {{ $json.requests_manual > 0 ? '<p style=\"background-color: #fff3cd; padding: 15px; border-radius: 5px;\">⚠️ <strong>Action Required:</strong> ' + $json.requests_manual + ' broker(s) require manual opt-out. Check your email for detailed instructions.</p>' : '' }}\n        </div>\n    </div>\n</body>\n</html>",
+        "options": {}
+      },
+      "id": "send-completion-summary",
+      "name": "Send: Run Completion Summary",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [6180, 400],
+      "credentials": {
+        "smtp": {
+          "id": "YOUR_SMTP_CREDENTIALS_ID",
+          "name": "SMTP Account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Monthly Trigger": {
+      "main": [[{ "node": "Set Profile & Run Context", "type": "main", "index": 0 }]]
+    },
+    "Set Profile & Run Context": {
+      "main": [[{ "node": "MySQL: Initialize Run", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Initialize Run": {
+      "main": [[{ "node": "MySQL: Get Existing Brokers", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Get Existing Brokers": {
+      "main": [[{ "node": "Prepare Discovery Context", "type": "main", "index": 0 }]]
+    },
+    "Prepare Discovery Context": {
+      "main": [[{ "node": "AI Agent: Discover New Brokers", "type": "main", "index": 0 }]]
+    },
+    "OpenAI GPT-4o (Discovery)": {
+      "ai_languageModel": [[{ "node": "AI Agent: Discover New Brokers", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "SearXNG Web Search": {
+      "ai_tool": [[{ "node": "AI Agent: Discover New Brokers", "type": "ai_tool", "index": 0 }]]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [[{ "node": "AI Agent: Discover New Brokers", "type": "ai_outputParser", "index": 0 }]]
+    },
+    "AI Agent: Discover New Brokers": {
+      "main": [[{ "node": "Extract & Validate New Brokers", "type": "main", "index": 0 }]]
+    },
+    "Extract & Validate New Brokers": {
+      "main": [[{ "node": "Loop: Process New Brokers", "type": "main", "index": 0 }]]
+    },
+    "Loop: Process New Brokers": {
+      "main": [
+        [{ "node": "MySQL: Check If Broker Exists", "type": "main", "index": 0 }],
+        [{ "node": "MySQL: Get All Active Brokers (with stats)", "type": "main", "index": 0 }]
+      ]
+    },
+    "MySQL: Check If Broker Exists": {
+      "main": [[{ "node": "IF: Broker Already Exists?", "type": "main", "index": 0 }]]
+    },
+    "IF: Broker Already Exists?": {
+      "main": [
+        [{ "node": "MySQL: Update Existing Broker", "type": "main", "index": 0 }],
+        [{ "node": "MySQL: Create New Broker", "type": "main", "index": 0 }]
+      ]
+    },
+    "MySQL: Create New Broker": {
+      "main": [[{ "node": "MySQL: Log Broker Upsert", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Update Existing Broker": {
+      "main": [[{ "node": "MySQL: Log Broker Upsert", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Log Broker Upsert": {
+      "main": [[{ "node": "Merge Back to Loop", "type": "main", "index": 0 }]]
+    },
+    "Merge Back to Loop": {
+      "main": [[{ "node": "Loop: Process New Brokers", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Get All Active Brokers (with stats)": {
+      "main": [[{ "node": "Loop: Monthly Opt-Out Requests", "type": "main", "index": 0 }]]
+    },
+    "Loop: Monthly Opt-Out Requests": {
+      "main": [
+        [{ "node": "Attach Request Context", "type": "main", "index": 0 }],
+        [{ "node": "MySQL: Finalize Run History", "type": "main", "index": 0 }]
+      ]
+    },
+    "Attach Request Context": {
+      "main": [[{ "node": "MySQL: Create Request Log", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Create Request Log": {
+      "main": [[{ "node": "Switch: Opt-Out Method", "type": "main", "index": 0 }]]
+    },
+    "Switch: Opt-Out Method": {
+      "main": [
+        [{ "node": "Send Email Opt-Out Request", "type": "main", "index": 0 }],
+        [{ "node": "HTTP: Web Form Opt-Out (Basic Template)", "type": "main", "index": 0 }],
+        [{ "node": "Notify: Manual Intervention Required", "type": "main", "index": 0 }],
+        [{ "node": "Notify: Manual Intervention Required", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Email Opt-Out Request": {
+      "main": [[{ "node": "Set: Status Email Sent", "type": "main", "index": 0 }]]
+    },
+    "HTTP: Web Form Opt-Out (Basic Template)": {
+      "main": [[{ "node": "Set: Status Web Form Response", "type": "main", "index": 0 }]]
+    },
+    "Notify: Manual Intervention Required": {
+      "main": [[{ "node": "Set: Status Manual Required", "type": "main", "index": 0 }]]
+    },
+    "Set: Status Email Sent": {
+      "main": [[{ "node": "Merge: All Status Results", "type": "main", "index": 0 }]]
+    },
+    "Set: Status Web Form Response": {
+      "main": [[{ "node": "Merge: All Status Results", "type": "main", "index": 1 }]]
+    },
+    "Set: Status Manual Required": {
+      "main": [[{ "node": "Merge: All Status Results", "type": "main", "index": 2 }]]
+    },
+    "Merge: All Status Results": {
+      "main": [[{ "node": "MySQL: Update Request Status", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Update Request Status": {
+      "main": [[{ "node": "MySQL: Log Request Attempt", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Log Request Attempt": {
+      "main": [[{ "node": "Wait: Rate Limit (3s between requests)", "type": "main", "index": 0 }]]
+    },
+    "Wait: Rate Limit (3s between requests)": {
+      "main": [[{ "node": "Continue Loop", "type": "main", "index": 0 }]]
+    },
+    "Continue Loop": {
+      "main": [[{ "node": "Loop: Monthly Opt-Out Requests", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Finalize Run History": {
+      "main": [[{ "node": "MySQL: Get Run Summary", "type": "main", "index": 0 }]]
+    },
+    "MySQL: Get Run Summary": {
+      "main": [[{ "node": "Send: Run Completion Summary", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "privacy-guardian-v1",
+  "tags": [
+    {"name": "privacy"},
+    {"name": "ccpa"},
+    {"name": "data-brokers"},
+    {"name": "automated"}
+  ]
+}

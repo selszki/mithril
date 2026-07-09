@@ -1,0 +1,42 @@
+name: Smoke Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -e ".[dev]"
+          pip install bandit semgrep trivy gitleaks 2>/dev/null || true
+
+      - name: Phase 1 adapter verification
+        run: python tests/phase1_verify.py
+
+      - name: Unit tests
+        run: python -m pytest tests/test_core.py -v --tb=short
+
+      - name: Import smoke test
+        run: python -c "
+import sys
+sys.path.insert(0, 'src')
+from backend.main import app
+from scanners import run_pipeline
+from scanners.canonical import Finding, SEVERITY_CVSS
+from scanners.cvss_calc import calculate_cvss
+from scanners.scope import parse_scope, enforce_scope
+from rag.code_chunker import CodeChunker
+print('All imports OK')
+"

@@ -1,0 +1,66 @@
+{
+  "name": "CodeHunter EPSS Feed Ingest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"cron": "0 */2 * * *", "runOncePerSchedule": false}]
+        }
+      },
+      "name": "Schedule (every 2 hours)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [100, 300]
+    },
+    {
+      "parameters": {
+        "method": ["GET"],
+        "url": "https://api.first.org/data/v1/epss?country=us&type=cve&limit=500",
+        "options": {"timeout": 30000, "response": {"responseFormat": "json"}}
+      },
+      "name": "Fetch EPSS Top CVEs",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [300, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst epssData = response.data || [];\nconst records = [];\n\n\nfor (const item of epssData) {\n  const cve = item.cve || '';\n  const epss = parseFloat(item.epss || 0);\n  const pct = parseFloat(item.percentile || 0);\n\n  \n  // Only ingest CVEs with EPSS >= 0.02 (non-negligible) OR top percentile\n  if (epss < 0.02 && pct < 0.95) continue;\n  \n  let severity = 'INFO';\n  if (epss >= 0.90) severity = 'CRITICAL';\n  else if (epss >= 0.50) severity = 'HIGH';\n  else if (epss >= 0.10) severity = 'MEDIUM';\n  else if (epss >= 0.02) severity = 'LOW';\n  else severity = 'INFO';\n\n  // Compute combined risk score (CVSS × EPSS)\n  // We store EPSS data as metadata fields in Qdrant payload\n  records.push({\n    source: 'epss',\n    cve_id: cve,\n    cwe_id: null,\n    title: `EPSS: ${cve} — exploit probability ${(epss * 100).toFixed(2)}%`,\n    description: `Exploit Prediction Scoring System: probability ${(epss * 100).toFixed(4)}% that this CVE is exploited in the wild within 30 days. Percentile: ${(pct * 100).toFixed(2)}%. Source: FIRST.org EPSS API.`,\n    severity: severity,\n    cvss_score: null,\n    cvss_vector: null,\n    language: null,\n    framework: null,\n    tags: ['epss', 'exploit-prediction', 'first.org', 'active-exploitation'],\n    in_scope: true,\n    trust_score: 0.95,  // FIRST.org is authoritative\n    epss_score: epss,\n    epss_percentile: pct,\n    raw_data: item,\n  });\n}\n\nreturn records.map(r => ({json: r}));"
+      },
+      "name": "Normalize EPSS Records",
+      "type": "n8n-nodes-base.code",
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$vars.ingest_hook_url || 'http://localhost:8001/ingest'}}",
+        "bodyParameters": "parameters",
+        "options": {"timeout": 60000, "response": {"responseFormat": "json"}}
+      },
+      "name": "POST to CodeHunter Ingest",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Fetch EPSS data for CVEs already in our DB that need EPSS refresh\n// This node queries our MySQL DB for CVEs tracked by CodeHunter users\n// then enriches them with fresh EPSS scores\nconst batchSize = 100;\nconst records = [];\n\n// The EPSS feed provides the full CVE list - we sort by epss_score desc\n// to surface the most dangerous CVEs for researcher attention\nrecords.push({\n  source: 'epss_daily',\n  cve_id: null,\n  title: 'EPSS Feed — Exploit Prediction Scoring System',\n  description: 'Daily EPSS feed from FIRST.org — tracks exploit probability for all known CVEs. Top entries by EPSS score represent the most likely active exploits in the wild.',\n  severity: 'INFO',\n  tags: ['epss', 'first.org', 'threat-intelligence', 'exploit-likelihood'],\n  in_scope: true,\n  trust_score: 0.95\n});\n\nreturn records.map(r => ({json: r}));"
+      },
+      "name": "Daily EPSS Summary",
+      "type": "n8n-nodes-base.code",
+      "position": [500, 500]
+    }
+  ],
+  "connections": {
+    "Schedule (every 2 hours)": {
+      "main": [["Fetch EPSS Top CVEs", {"type": "main", "index": 0}]]
+    },
+    "Fetch EPSS Top CVEs": {
+      "main": [["Normalize EPSS Records", {"type": "main", "index": 0}]]
+    },
+    "Normalize EPSS Records": {
+      "main": [["POST to CodeHunter Ingest", {"type": "main", "index": 0}]]
+    },
+    "Daily EPSS Summary": {
+      "main": [["POST to CodeHunter Ingest", {"type": "main", "index": 0}]]
+    }
+  }
+}

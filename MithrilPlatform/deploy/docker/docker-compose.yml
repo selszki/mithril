@@ -1,0 +1,157 @@
+# MITHRIL Platform — Self-Hosted Docker Compose
+# Single command: docker compose up
+# Full sovereignty — no cloud dependency required.
+
+version: "3.9"
+
+services:
+  # -------------------------------------------------------------------------
+  # Platform API Gateway
+  # -------------------------------------------------------------------------
+  platform-api:
+    build:
+      context: ../
+      dockerfile: deploy/docker/Dockerfile
+    container_name: mithril-platform
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - REDFLAG_URL=http://redflag:8001
+      - GHOSTOUT_URL=http://ghostout:8030
+      - CODEHUNTER_URL=http://codehunter:8766
+      - THREATSCAN_URL=http://threatscan:8765
+      - SENTINEL_URL=http://sentinel:8002
+      - ARGUS_URL=http://argus:8003
+      - STEALTHROUTE_URL=http://stealthroute:8004
+      - UPDATE_CHANNEL_URL=${UPDATE_CHANNEL_URL:-https://cloud.mithril.security/updates}
+      - PLATFORM_MODE=self-hosted
+    volumes:
+      - platform-data:/data
+    depends_on:
+      - alert-store
+    networks:
+      - mithril
+
+  # -------------------------------------------------------------------------
+  # Platform UI
+  # -------------------------------------------------------------------------
+  platform-ui:
+    build:
+      context: ../ui
+      dockerfile: ../deploy/docker/Dockerfile.ui
+    container_name: mithril-ui
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    depends_on:
+      - platform-api
+    networks:
+      - mithril
+
+  # -------------------------------------------------------------------------
+  # Alert Store (SQLite for self-hosted; swap for TimescaleDB at scale)
+  # -------------------------------------------------------------------------
+  alert-store:
+    image: postgres:16-alpine
+    container_name: mithril-alerts
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=mithril
+      - POSTGRES_USER=mithril
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?DB_PASSWORD required}
+    volumes:
+      - alert-db:/var/lib/postgresql/data
+    networks:
+      - mithril
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mithril"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # -------------------------------------------------------------------------
+  # Per-Product Services (enable only what you need)
+  # -------------------------------------------------------------------------
+  redflag:
+    image: ghcr.io/mithril-security/redflag:latest
+    container_name: mithril-redflag
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    environment:
+      - PLATFORM_API_URL=http://platform-api:8000
+      - DB_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - redflag-data:/data
+    networks:
+      - mithril
+    profiles:
+      - products
+
+  ghostout:
+    image: ghcr.io/mithril-security/ghostout:latest
+    container_name: mithril-ghostout
+    restart: unless-stopped
+    ports:
+      - "8030:8030"
+    environment:
+      - PLATFORM_API_URL=http://platform-api:8000
+    volumes:
+      - ghostout-data:/data
+    networks:
+      - mithril
+    profiles:
+      - products
+
+  sentinel:
+    image: ghcr.io/mithril-security/sentinel:latest
+    container_name: mithril-sentinel
+    restart: unless-stopped
+    ports:
+      - "8002:8000"
+    environment:
+      - PLATFORM_API_URL=http://platform-api:8000
+    volumes:
+      - sentinel-data:/data
+    networks:
+      - mithril
+    profiles:
+      - products
+
+  # -------------------------------------------------------------------------
+  # Update Channel Client (mithrilctl daemon mode)
+  # -------------------------------------------------------------------------
+  update-client:
+    image: ghcr.io/mithril-security/mithrilctl:latest
+    container_name: mithril-updates
+    restart: unless-stopped
+    command: ["daemon", "--channel=${UPDATE_CHANNEL_URL:-https://cloud.mithril.security/updates}"]
+    environment:
+      - UPDATE_CHANNEL_URL=${UPDATE_CHANNEL_URL:-https://cloud.mithril.security/updates}
+      - SELF_HOSTED=1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock  # for auto-update pulls
+      - update-cache:/cache
+    networks:
+      - mithril
+
+  # -------------------------------------------------------------------------
+  # Networks
+  # -------------------------------------------------------------------------
+networks:
+  mithril:
+    driver: bridge
+
+  # -------------------------------------------------------------------------
+  # Volumes
+  # -------------------------------------------------------------------------
+volumes:
+  platform-data:
+  alert-db:
+  redflag-data:
+  ghostout-data:
+  sentinel-data:
+  update-cache:

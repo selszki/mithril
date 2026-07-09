@@ -1,0 +1,55 @@
+# Production Docker Compose — RedFlag
+version: "3.9"
+services:
+  redflag:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8020:8020"
+    environment:
+      - PORT=8020
+      - REDFLAG_DB=/data/redflag.db
+      - REDFLAG_SCHEDULER=${REDFLAG_SCHEDULER:-0}
+      - HIBP_API_KEY=${HIBP_API_KEY}
+      - DEHASHED_API_KEY=${DEHASHED_API_KEY}
+      - LEAKCHECK_API_KEY=${LEAKCHECK_API_KEY}
+      - URLSCAN_API_KEY=${URLSCAN_API_KEY}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - redflag-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8020/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - redflag-net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - redflag-net
+    volumes:
+      - redis-data:/data
+
+networks:
+  redflag-net:
+    name: redflag_internal
+    external: true
+
+volumes:
+  redflag-data:
+  redis-data:

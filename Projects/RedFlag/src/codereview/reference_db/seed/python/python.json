@@ -1,0 +1,82 @@
+[
+  {
+    "language": "python",
+    "pattern_type": "security",
+    "code": "import hashlib, hmac, secrets\n\ndef verify_signature(secret: str, payload: bytes, signature: str, algorithm: str = \"sha256\") -> bool:\n    expected = hmac.new(secret.encode(), payload, hashlib.sha256).hexdigest()\n    return secrets.compare_digest(expected, signature)\n\ndef constant_time_compare(a: str, b: str) -> bool:\n    return secrets.compare_digest(a.encode(), b.encode())\n",
+    "description": "HMAC signature verification with constant-time comparison to prevent timing attacks",
+    "source_repo": "mithril-curated",
+    "source_file": "security/signature.py",
+    "quality_score": 95,
+    "license": "MIT"
+  },
+  {
+    "language": "python",
+    "pattern_type": "security",
+    "code": "import re\nfrom urllib.parse import urlparse\n\ndef validate_redirect_url(redirect_url: str, allowed_hosts: set[str]) -> bool:\n    parsed = urlparse(redirect_url)\n    if parsed.scheme not in (\"http\", \"https\"):\n        return False\n    return parsed.netloc in allowed_hosts or parsed.netloc == \"\"\n\n\ndef sanitize_filename(filename: str) -> str:\n    return re.sub(r\"[^a-zA-Z0-9._-]\", \"_\", filename)\n",
+    "description": "URL redirect validation and filename sanitization",
+    "source_repo": "mithril-curated",
+    "source_file": "security/redirect.py",
+    "quality_score": 93,
+    "license": "MIT"
+  },
+  {
+    "language": "python",
+    "pattern_type": "security",
+    "code": "from django.db import connection\nfrom contextlib import contextmanager\n\n@contextmanager\ndef raw_sql_execution(raw_sql: str, params: tuple):\n    with connection.cursor() as cursor:\n        cursor.execute(raw_sql, params)\n        yield cursor\n\ndef execute_safe_query(raw_sql: str, params: tuple, fetch: str = \"all\"):\n    with raw_sql_execution(raw_sql, params) as cursor:\n        if fetch == \"one\":\n            return cursor.fetchone()\n        elif fetch == \"all\":\n            return cursor.fetchall()\n        return None\n",
+    "description": "Parameterized raw SQL execution with Django",
+    "source_repo": "mithril-curated",
+    "source_file": "security/sql.py",
+    "quality_score": 88,
+    "license": "MIT"
+  },
+  {
+    "language": "python",
+    "pattern_type": "architecture",
+    "code": "from abc import ABC, abstractmethod\nfrom typing import Protocol, TypeVar, Generic\n\nT = TypeVar(\"T\")\n\nclass Repository(ABC, Generic[T]):\n    @abstractmethod\n    def get(self, id: str) -> T | None: ...\n\n    @abstractmethod\n    def save(self, entity: T) -> T: ...\n\n    @abstractmethod\n    def delete(self, id: str) -> bool: ...\n\nclass InMemoryRepo(Repository[T]):\n    def __init__(self) -> None:\n        self._store: dict[str, T] = {}\n\n    def get(self, id: str) -> T | None:\n        return self._store.get(id)\n\n    def save(self, entity: T) -> T:\n        self._store[id] = entity\n        return entity\n\n    def delete(self, id: str) -> bool:\n        return self._store.pop(id, None) is not None\n",
+    "description": "Generic repository pattern with ABC and Protocol for type safety",
+    "source_repo": "mithril-curated",
+    "source_file": "architecture/repository.py",
+    "quality_score": 95,
+    "license": "MIT"
+  },
+  {
+    "language": "python",
+    "pattern_type": "pattern",
+    "code": "from contextlib import asynccontextmanager\nfrom typing import AsyncGenerator\nimport asyncio\n\n@asynccontextmanager\nasync def acquire_semaphore(sem: asyncio.Semaphore) -> AsyncGenerator:\n    await sem.acquire()\n    try:\n        yield\n    finally:\n        sem.release()\n\n\nasync def bounded_fetch(urls: list[str], maxConcurrent: int = 5) -> list[str]:\n    sem = asyncio.Semaphore(maxConcurrent)\n    results: list[str | Exception] = []\n\n    async def fetch_one(session: object, url: str) -> str:\n        async with acquire_semaphore(sem):\n            return await session.get(url)\n\n    async with aiohttp.ClientSession() as session:\n        tasks = [fetch_one(session, url) for url in urls]\n        results = await asyncio.gather(*tasks, return_exceptions=True)\n    return [r for r in results if isinstance(r, str)]\n",
+    "description": "Async context manager with semaphore for bounded concurrency",
+    "source_repo": "mithril-curated",
+    "source_file": "patterns/async_semaphore.py",
+    "quality_score": 90,
+    "license": "MIT"
+  },
+  {
+    "language": "python",
+    "pattern_type": "pattern",
+    "code": "from dataclasses import dataclass, field\nfrom typing import Optional\nimport weakref\n\n@dataclass\nclass Event:\n    topic: str\n    payload: dict = field(default_factory=dict)\n    timestamp: Optional[float] = None\n\nclass EventBus:\n    def __init__(self) -> None:\n        self._handlers: dict[str, list[callable]] = {}\n\n    def subscribe(self, topic: str, handler: callable) -> None:\n        self._handlers.setdefault(topic, []).append(handler)\n\n    def unsubscribe(self, topic: str, handler: callable) -> None:\n        self._handlers[topic].remove(handler) if topic in self._handlers else None\n\n    def publish(self, event: Event) -> None:\n        for handler in self._handlers.get(event.topic, []):\n            try:\n                handler(event)\n            except Exception:\n                pass  # Don't let one failing handler break others\n",
+    "description": "Simple pub/sub event bus with weakref-friendly handlers",
+    "source_repo": "mithril-curated",
+    "source_file": "patterns/event_bus.py",
+    "quality_score": 92,
+    "license": "MIT"
+  },
+  {
+    "language": "python",
+    "pattern_type": "security",
+    "code": "import re\nfrom typing import Any\n\ndef sanitize_html_unittest(user_input: str) -> str:\n    dangerous_tags = re.compile(r\"<(script|style|object|embed|applet|form|textarea|xss).*?>.*?</\\1>\", re.I | re.S)\n    return dangerous_tags.sub(\"\", user_input)\n\ndef html_escape_unittest(text: str) -> str:\n    return (text\n        .replace(\"&\", \"&amp;\")\n        .replace(\"<\", \"&lt;\")\n        .replace(\">\", \"&gt;\")\n        .replace('\"', \"&quot;\")\n        .replace(\"'\", \"&#x27;\")\n    )\n",
+    "description": "HTML sanitization for XSS prevention",
+    "source_repo": "mithril-curated",
+    "source_file": "security/html_sanitizer.py",
+    "quality_score": 91,
+    "license": "MIT"
+  },
+  {
+    "language": "python",
+    "pattern_type": "performance",
+    "code": "import functools\nfrom typing import Callable, TypeVar, ParamSpec\nimport time\n\nP = ParamSpec(\"P\")\nR = TypeVar(\"R\")\n\ndef retry(max_attempts: int = 3, delay: float = 1.0, exponential: bool = True, exceptions: tuple = (Exception,)):\n    def decorator(fn: Callable[P, R]) -> Callable[P, R]:\n        @functools.wraps(fn)\n        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:\n            attempt = 0\n            current_delay = delay\n            while attempt < max_attempts:\n                try:\n                    return fn(*args, **kwargs)\n                except exceptions as e:\n                    attempt += 1\n                    if attempt >= max_attempts:\n                        raise\n                    time.sleep(current_delay)\n                    current_delay *= 2 if exponential else 1\n        return wrapper\n    return decorator\n",
+    "description": "Exponential backoff retry decorator with configurable exceptions",
+    "source_repo": "mithril-curated",
+    "source_file": "patterns/retry.py",
+    "quality_score": 93,
+    "license": "MIT"
+  }
+]

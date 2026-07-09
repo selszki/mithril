@@ -1,0 +1,25 @@
+services:
+  macscan:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8765:8000"
+    environment:
+      - VT_API_KEY=${VT_API_KEY}
+      - LITELLM_BASE_URL=${LITELLM_BASE_URL:-http://litellm:4000}
+      - LITELLM_API_KEY=${LITELLM_API_KEY}
+      - SCREEN_MODEL=${SCREEN_MODEL:-qwen-primary}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
+    volumes:
+      - macscan-tmp:/tmp
+    networks:
+      - internal
+
+networks:
+  internal:
+    name: litellm_internal
+    external: true
+
+volumes:
+  macscan-tmp:

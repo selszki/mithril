@@ -1,0 +1,128 @@
+{
+  "name": "codehunter",
+  "displayName": "CodeHunter",
+  "description": "AI-powered bug bounty intelligence — RAG, scanner pipeline, and community findings in your IDE.",
+  "version": "0.1.0",
+  "publisher": "mithril-coop",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Security", "Developer Tools"],
+  "activationEvents": ["onLanguage", "workspaceContains:**/*"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "codehunter.analyze",
+        "title": "CodeHunter: Analyze File",
+        "category": "CodeHunter"
+      },
+      {
+        "command": "codehunter.generateReport",
+        "title": "CodeHunter: Generate Report",
+        "category": "CodeHunter"
+      },
+      {
+        "command": "codehunter.contribute",
+        "title": "CodeHunter: Contribute Finding",
+        "category": "CodeHunter"
+      },
+      {
+        "command": "codehunter.setScope",
+        "title": "CodeHunter: Set Program Scope",
+        "category": "CodeHunter"
+      },
+      {
+        "command": "codehunter.queryIntel",
+        "title": "CodeHunter: Query Intelligence",
+        "category": "CodeHunter"
+      },
+      {
+        "command": "codehunter.clearFindings",
+        "title": "CodeHunter: Clear Findings",
+        "category": "CodeHunter"
+      }
+    ],
+    "configuration": [
+      {
+        "title": "CodeHunter",
+        "properties": {
+          "codehunter.apiUrl": {
+            "type": "string",
+            "default": "http://localhost:8000",
+            "description": "CodeHunter backend URL"
+          },
+          "codehunter.apiKey": {
+            "type": "string",
+            "description": "Your CodeHunter API key"
+          },
+          "codehunter.enabledScanners": {
+            "type": "array",
+            "default": ["semgrep", "bandit", "trivy", "gitleaks"],
+            "description": "Scanners to run on file save"
+          },
+          "codehunter.debounceMs": {
+            "type": "number",
+            "default": 800,
+            "description": "Debounce delay (ms) after file save before analysis"
+          },
+          "codehunter.severityFilters": {
+            "type": "array",
+            "default": ["CRITICAL", "HIGH", "MEDIUM", "LOW"],
+            "description": "Show only findings at or above these severity levels"
+          }
+        }
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codehunter-view",
+          "title": "CodeHunter"
+        }
+      ]
+    },
+    "views": {
+      "codehunter-view": [
+        {
+          "id": "codehunter.findings",
+          "name": "Findings"
+        },
+        {
+          "id": "codehunter.research",
+          "name": "Research"
+        },
+        {
+          "id": "codehunter.scope",
+          "name": "Scope"
+        }
+      ]
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "codehunter.generateReport",
+          "when": "editorHasSelection"
+        },
+        {
+          "command": "codehunter.contribute",
+          "when": "editorHasSelection"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/test-electron": "^2.3.0",
+    "typescript": "^5.3.0"
+  },
+  "dependencies": {
+    "axios": "^1.6.0"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "build": { "devtools": true },
+  "app": {
+    "windows": [{ "title": "PasskeyVault", "width": 480, "height": 640, "resizable": true }],
+    "security": { "csp": "default-src 'self'; connect-src 'self' https://localhost:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'" }
+  }
+}

@@ -1,0 +1,51 @@
+# GhostOut — Docker Compose (updated with volumes + healthcheck)
+version: "3.9"
+services:
+  ghostout:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8030:8030"
+    environment:
+      - PORT=8030
+      - GHOSTOUT_DB=/data/ghostout.db
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - REMOVER_FROM=${REMOVER_FROM}
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ghostout-data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8030/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - ghostout-net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    volumes:
+      - redis-data:/data
+    networks:
+      - ghostout-net
+
+networks:
+  ghostout-net:
+    name: ghostout_internal
+    external: true
+
+volumes:
+  ghostout-data:
+  redis-data:

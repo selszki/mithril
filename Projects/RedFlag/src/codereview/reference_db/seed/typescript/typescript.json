@@ -1,0 +1,42 @@
+[
+  {
+    "language": "typescript",
+    "pattern_type": "security",
+    "code": "import crypto from \"crypto\";\n\nfunction verifyWebhookSignature(\n  payload: string,\n  signature: string,\n  secret: string\n): boolean {\n  const expected = crypto\n    .createHmac(\"sha256\", secret)\n    .update(payload, \"utf8\")\n    .digest(\"hex\");\n  return crypto.timingSafeEqual(\n    Buffer.from(`sha256=${expected}`),\n    Buffer.from(signature)\n  );\n}\n\nexport function sanitizeFilename(filename: string): string {\n  return filename.replace(/[^a-zA-Z0-9._-]/g, \"_\");\n}\n\nexport function validateOrigin(origin: string, allowedOrigins: string[]): boolean {\n  return allowedOrigins.some((allowed) => {\n    try {\n      const parsed = new URL(origin);\n      return allowed.includes(parsed.hostname);\n    } catch {\n      return false;\n    }\n  });\n}\n",
+    "description": "TypeScript HMAC webhook verification with constant-time comparison",
+    "source_repo": "mithril-curated",
+    "source_file": "security/webhook.ts",
+    "quality_score": 95,
+    "license": "MIT"
+  },
+  {
+    "language": "typescript",
+    "pattern_type": "architecture",
+    "code": "interface Repository<T, ID> {\n  findById(id: ID): Promise<T | null>;\n  save(entity: T): Promise<T>;\n  delete(id: ID): Promise<boolean>;\n}\n\nclass InMemoryRepository<T, ID extends string | number> implements Repository<T, ID> {\n  private store = new Map<ID, T>();\n\n  async findById(id: ID): Promise<T | null> {\n    return this.store.get(id) ?? null;\n  }\n\n  async save(entity: T): Promise<T> {\n    const id = (entity as any).id;\n    if (!id) throw new Error(\"Entity must have an id\");\n    this.store.set(id, entity);\n    return entity;\n  }\n\n  async delete(id: ID): Promise<boolean> {\n    return this.store.delete(id);\n  }\n}\n\nexport { Repository, InMemoryRepository };\n",
+    "description": "TypeScript generic repository interface with in-memory implementation",
+    "source_repo": "mithril-curated",
+    "source_file": "architecture/repository.ts",
+    "quality_score": 94,
+    "license": "MIT"
+  },
+  {
+    "language": "typescript",
+    "pattern_type": "pattern",
+    "code": "type EventHandler<T = any> = (payload: T) => void | Promise<void>;\n\n\nclass TypedEventBus<T extends Record<string, any>> {\n  private handlers: { [K in keyof T]?: EventHandler<T[K]>[] } = {};\n\n\n    on<K extends keyof T>(topic: K, handler: EventHandler<T[K]>): () => void {\n    const handlers = (this.handlers[topic] ??= []);\n    handlers.push(handler);\n    return () => { this.handlers[topic]?.splice(handlers.indexOf(handler), 1); };\n  }\n\n  async emit<K extends keyof T>(topic: K, payload: T[K]): Promise<void> {\n    const handlers = this.handlers[topic] ?? [];\n    await Promise.allSettled(handlers.map((h) => h(payload)));\n  }\n}\n\nexport { TypedEventBus };\n",
+    "description": "Typed event bus with TypeScript generics, subscription lifecycle management",
+    "source_repo": "mithril-curated",
+    "source_file": "patterns/event_bus.ts",
+    "quality_score": 93,
+    "license": "MIT"
+  },
+  {
+    "language": "typescript",
+    "pattern_type": "pattern",
+    "code": "async function retry<T>(\n  fn: () => Promise<T>,\n  options: { attempts?: number; delay?: number; exponential?: boolean } = {}\n): Promise<T> {\n  const { attempts = 3, delay = 1000, exponential = true } = options;\n  let attempt = 0;\n  let currentDelay = delay;\n  while (true) {\n    try {\n      return await fn();\n    } catch (err) {\n      if (++attempt >= attempts) throw err;\n      await new Promise((resolve) => setTimeout(resolve, currentDelay));\n      if (exponential) currentDelay *= 2;\n    }\n  }\n}\n\nexport { retry };\n",
+    "description": "Exponential backoff retry with TypeScript generics",
+    "source_repo": "mithril-curated",
+    "source_file": "patterns/retry.ts",
+    "quality_score": 92,
+    "license": "MIT"
+  }
+]

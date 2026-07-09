@@ -1,0 +1,18 @@
+{
+  "name": "codehunter-backend",
+  "version": "0.1.0",
+  "description": "CodeHunter FastAPI backend",
+  "main": "src/backend/main.py",
+  "scripts": {
+    "dev": "uvicorn src.backend.main:app --reload --port 8000",
+    "prod": "uvicorn src.backend.main:app --host 0.0.0.0 --port 8000"
+  },
+  "requirements": [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.27.0",
+    "pydantic>=2.0",
+    "pymysql>=1.1.0",
+    "redis>=5.0.0",
+    "python-multipart>=0.0.9"
+  ]
+}

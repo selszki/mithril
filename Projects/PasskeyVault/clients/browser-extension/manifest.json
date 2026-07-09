@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "PasskeyVault Autofill",
+  "version": "0.1.0",
+  "permissions": ["nativeMessaging", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content.js"] }],
+  "action": { "default_title": "PasskeyVault" }
+}

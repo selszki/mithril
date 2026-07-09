@@ -1,0 +1,108 @@
+name: RedFlag Smoke Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -q fastapi uvicorn pydantic slowapi apscheduler httpx dnspython python-whois sslcheck certvalidator aiohttp beautifulsoup4 lxml requests
+          pip install -q --upgrade pygithub langchain-chroma sentence-transformers
+
+      - name: Smoke test — imports
+        run: |
+          cd src
+          python3 -c "
+          import sys
+          sys.path.insert(0, '.')
+          from api.auth import create_key, validate_key, KeyScope
+          from monitor.alerter import create_alert, AlertType, AlertSeverity
+          from models import AlertType as MAlertType, DashboardSummary
+          from dashboard.routes import list_monitored_entries, get_exposure_timeline
+          from alerts.triage import triage_alert
+          print('All imports OK')
+          print(f'AlertType count: {len(MAlertType.__members__)}')
+          "
+
+      - name: Smoke test — auth layer
+        run: |
+          cd src
+          python3 -c "
+          import sys; sys.path.insert(0, '.')
+          from api.auth import create_key, validate_key, list_keys, revoke_key, KeyScope
+          result = create_key('test@example.com', 'CI Key', [KeyScope.READ, KeyScope.WRITE])
+          assert result['status'] == 'created', f'Key creation failed: {result}'
+          full = result['full_key']
+          key = validate_key(full)
+          assert key is not None, 'Key validation failed'
+          assert key.user_email == 'test@example.com', f'Wrong email: {key.user_email}'
+          keys = list_keys('test@example.com')
+          assert len(keys) >= 1, f'list_keys returned {len(keys)}'
+          revoked = revoke_key(result['key_id'], 'test@example.com')
+          assert revoked['status'] == 'revoked', f'Revoke failed: {revoked}'
+          print('Auth layer: PASS')
+          "
+
+      - name: Smoke test — alerter deduplication
+        run: |
+          cd src
+          python3 -c "
+          import sys; sys.path.insert(0, '.')
+          from monitor.alerter import create_alert, AlertType, AlertSeverity
+          from models import MonitorEntryCreate
+          from monitor.scheduler import init_db
+          init_db()
+          r1 = create_alert(entry_id=1, alert_type=AlertType.TLS_EXPIRING,
+                             severity=AlertSeverity.MEDIUM,
+                             message='TLS cert expires in 10 days')
+          assert r1['status'] == 'created', f'First alert failed: {r1}'
+          r2 = create_alert(entry_id=1, alert_type=AlertType.TLS_EXPIRING,
+                             severity=AlertSeverity.MEDIUM,
+                             message='TLS cert expires in 10 days')
+          assert r2['status'] == 'duplicate', f'Dedup failed: got {r2[\"status\"]}'
+          print('Deduplication: PASS')
+          "
+
+      - name: Smoke test — triage
+        run: |
+          cd src
+          python3 -c "
+          import sys; sys.path.insert(0, '.')
+          from alerts.triage import triage_breach, triage_darkweb_hit, triage_tls_expiring
+          r = triage_breach(3, ['password', 'email', 'phone'])
+          assert r.severity.value in ('CRITICAL','HIGH','MEDIUM','LOW'), f'Bad severity: {r.severity}'
+          r = triage_darkweb_hit(5, critical_count=1, high_count=2)
+          assert r.severity.value in ('CRITICAL','HIGH','MEDIUM','LOW'), f'Bad severity: {r.severity}'
+          r = triage_tls_expiring(5)
+          assert r.severity.value in ('CRITICAL','HIGH','MEDIUM','LOW'), f'Bad severity: {r.severity}'
+          print('Triage: PASS')
+          "
+
+      - name: Smoke test — FastAPI app loads
+        run: |
+          cd src
+          python3 -c "
+          import sys; sys.path.insert(0, '.')
+          from api.main import app
+          routes = [r.path for r in app.routes]
+          assert '/health' in routes, 'health route missing'
+          assert '/breach/{email}' in routes, 'breach route missing'
+          assert '/dashboard/summary' in routes, 'summary route missing'
+          assert len(routes) >= 25, f'Expected 25+ routes, got {len(routes)}'
+          print(f'FastAPI app loaded with {len(routes)} routes: PASS')
+          "

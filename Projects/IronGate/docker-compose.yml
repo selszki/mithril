@@ -1,0 +1,32 @@
+# IronGate — Docker Compose
+version: "3.9"
+services:
+  irongate:
+    build: .
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN      # eBPF probe needs this
+      - NET_RAW
+    ports:
+      - "8050:8050"
+    environment:
+      - PORT=8050
+      - IRONGATE_DATA=/data
+    volumes:
+      - irongate-data:/data
+      - /sys/kernel/debug:/sys/kernel/debug:ro  # eBPF perf events
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8050/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - irongate-net
+
+networks:
+  irongate-net:
+    name: irongate_internal
+    external: true
+
+volumes:
+  irongate-data:
