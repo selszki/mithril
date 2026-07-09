@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
 from warden.config.config import Config
@@ -52,13 +53,16 @@ def create_app() -> FastAPI:
         version="1.0.0",
     )
     
-    # CORS middleware
+    # CORS middleware — allow env-driven allowlist; default to dev origins only.
+    _warden_origins = os.environ.get("WARDEN_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173").split(",")
+    _warden_origins = [o.strip() for o in _warden_origins if o.strip()]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=_warden_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Requested-With"],
+        max_age=600,
     )
     
     @asynccontextmanager

@@ -34,6 +34,13 @@ from .api.models import (
 
 logger = logging.getLogger(__name__)
 
+_allowed_origins_raw = os.environ.get("ARGUS_ALLOWED_ORIGINS", "")
+_allowed_origins = (
+    [o.strip() for o in _allowed_origins_raw.split(",") if o.strip()]
+    if _allowed_origins_raw
+    else ["http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:3000", "http://127.0.0.1:5173"]
+)
+
 # ---------------------------------------------------------------------------
 # Database connection pool
 # ---------------------------------------------------------------------------
@@ -106,10 +113,11 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Requested-With"],
+    max_age=600,
 )
 
 # Lazily import and build the alerter
