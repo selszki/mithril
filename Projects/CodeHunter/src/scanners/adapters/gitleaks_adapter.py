@@ -67,3 +67,31 @@ if __name__ == "__main__":
     input_data = json.load(sys.stdin)
     findings = parse_gitleaks(input_data)
     print(json.dumps([f.to_dict() for f in findings], indent=2, default=str))
+
+
+class GitleaksAdapter:
+    """Adapter class for Gitleaks secret scanner."""
+
+    scanner_name = "gitleaks"
+
+    def __init__(self, config: dict | None = None):
+        self.config = config or {}
+
+    def parse(self, output: dict | list) -> list[Finding]:
+        return parse_gitleaks(output)
+
+    def run(self, target: str) -> list[Finding]:
+        """Run Gitleaks on target path and return canonical Findings."""
+        import subprocess
+        import shutil
+        if not shutil.which("gitleaks"):
+            return []
+        result = subprocess.run(
+            ["gitleaks", "detect", "--no-git", "-f", "json", "-r", "stdout", target],
+            capture_output=True, text=True, timeout=300,
+        )
+        try:
+            data = json.loads(result.stdout) if result.stdout else []
+        except json.JSONDecodeError:
+            data = []
+        return self.parse(data)

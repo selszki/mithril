@@ -37,3 +37,37 @@ if __name__ == "__main__":
     print(f"trufflehog: {len(findings)} finding(s)")
     for f in findings:
         print(f"  [{f.severity}] {f.title}")
+
+
+class TrufflehogAdapter:
+    """Adapter class for TruffleHog v3 secret scanner."""
+
+    scanner_name = "trufflehog"
+
+    def __init__(self, config: dict | None = None):
+        self.config = config or {}
+
+    def parse(self, output: list | dict) -> list[Finding]:
+        return parse_trufflehog(output)
+
+    def run(self, target: str) -> list[Finding]:
+        """Run TruffleHog on target and return canonical Findings."""
+        import subprocess
+        import shutil
+        binary = shutil.which("trufflehog") or shutil.which("trufflehog3")
+        if not binary:
+            return []
+        result = subprocess.run(
+            [binary, "filesystem", "--json", target],
+            capture_output=True, text=True, timeout=300,
+        )
+        items = []
+        for line in result.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                items.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        return self.parse(items)

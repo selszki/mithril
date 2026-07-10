@@ -103,3 +103,31 @@ if __name__ == "__main__":
     input_data = json.load(sys.stdin)
     findings = parse_semgrep(input_data)
     print(json.dumps([f.to_dict() for f in findings], indent=2, default=str))
+
+
+class SemgrepAdapter:
+    """Adapter class for Semgrep static analysis scanner."""
+
+    scanner_name = "semgrep"
+
+    def __init__(self, config: dict | None = None):
+        self.config = config or {}
+
+    def parse(self, output: dict) -> list[Finding]:
+        return parse_semgrep(output)
+
+    def run(self, target: str) -> list[Finding]:
+        """Run Semgrep on target path and return canonical Findings."""
+        import subprocess
+        import shutil
+        if not shutil.which("semgrep"):
+            return []
+        result = subprocess.run(
+            ["semgrep", "--json", "--quiet", target],
+            capture_output=True, text=True, timeout=300,
+        )
+        try:
+            data = json.loads(result.stdout) if result.stdout else {"results": []}
+        except json.JSONDecodeError:
+            data = {"results": []}
+        return self.parse(data)

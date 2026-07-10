@@ -35,27 +35,52 @@ def parse_scope(text: str) -> ScopeConfig:
     return ScopeConfig(in_scope=in_scope, out_scope=out_scope)
 
 def _glob_to_regex(pattern: str) -> str:
-    """Convert rough glob to anchored regex."""
-    pattern = pattern.replace('.', r'\.')
-    pattern = pattern.replace('*', '.*')
-    if pattern.endswith('/'):
-        pattern += '.*'
-    return f"^{pattern}$"
+    """Convert rough glob to anchored regex.
 
-def enforce_scope(findings: list[dict], scope: Optional[ScopeConfig]) -> list[dict]:
+    Treats `.` as a literal dot, `*` as `.*`. Any pre-existing backslash
+    escapes in the user input (e.g. `\\.`) are preserved.
     """
-    Remove findings whose file_path matches any out-of-scope pattern.
-    If no scope is configured, return all findings.
+    out = []
+    i = 0
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "\\" and i + 1 < len(pattern):
+            out.append(pattern[i:i+2])
+            i += 2
+            continue
+        if c == ".":
+            out.append(r"\.")
+        elif c == "*":
+            out.append(".*")
+        elif c in r"^$+?{}[]|()":
+            out.append("\\" + c)
+        else:
+            out.append(c)
+        i += 1
+    compiled = "".join(out)
+    if compiled.endswith("/"):
+        compiled += ".*"
+    return f"^{compiled}$"
+
+def enforce_scope(findings, scope):
+    """Remove findings whose file_path matches any out-of-scope pattern.
+    Accepts both Finding objects and plain dicts for backwards compatibility.
     """
     if not scope or not scope.out_scope:
-        return findings
+        return list(findings)
     filtered = []
     for f in findings:
-        path = f.get('file_path') or ''
-        if any(re.search(pat, path) for pat in scope.out_scope):
-            f['_suppressed_reason'] = 'out_of_scope'
-            continue
-        filtered.append(f)
+        if isinstance(f, dict):
+            path = f.get('file_path') or ''
+            if any(re.search(pat, path) for pat in scope.out_scope):
+                f['_suppressed_reason'] = 'out_of_scope'
+                continue
+            filtered.append(f)
+        else:
+            path = getattr(f, 'file_path', '') or ''
+            if any(re.search(pat, path) for pat in scope.out_scope):
+                continue
+            filtered.append(f)
     return filtered
 
 def scope_from_text(text: str) -> ScopeConfig:

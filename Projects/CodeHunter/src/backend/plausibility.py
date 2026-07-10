@@ -134,6 +134,51 @@ def sync_check_finding(finding: dict) -> dict:
     return asyncio.run(check_finding(finding))
 
 
+def plausibility_score(snippet: str, language: str) -> float:
+    """Heuristic plausibility score (0.0-1.0) for a code snippet in the given language.
+
+    Returns a higher score when the snippet contains patterns consistent with
+    real vulnerabilities (e.g. SQL with user input, command construction with
+    shell access), and a lower score for clearly benign code. Used by the
+    scanner pipeline to surface high-signal findings.
+    """
+    if not snippet:
+        return 0.0
+    s = snippet.lower()
+    lang = (language or "").lower()
+    score = 0.2  # baseline
+
+    # SQL patterns
+    if "select" in s and "from" in s and ("where" in s or "id=" in s or "+ request" in s or "+ req" in s or "f\"" in s or "f'" in s):
+        score += 0.5
+    if "select password" in s or "select * from users" in s or "union select" in s:
+        score += 0.2
+
+    # Command injection patterns
+    if ("os.system" in s or "subprocess" in s or "exec(" in s or "popen" in s) and ("+ " in s or "f\"" in s or "f'" in s or "shell=true" in s):
+        score += 0.4
+
+    # Path traversal
+    if "../" in s or "..%2f" in s:
+        score += 0.3
+
+    # Hardcoded credentials
+    if ("api_key" in s or "apikey" in s or "password" in s or "secret" in s) and ("=" in s) and ("\"" in s or "'" in s):
+        score += 0.3
+
+    # Language mismatch penalty
+    if lang == "sql" and "select" not in s:
+        score -= 0.3
+    if lang == "python" and ("def " not in s and "import " not in s and "print(" not in s and "class " not in s):
+        score -= 0.2
+
+    # Benign patterns lower the score
+    if s.strip().startswith("print(") or s.strip().startswith("console.log") or "hello world" in s:
+        score -= 0.3
+
+    return max(0.0, min(1.0, score))
+
+
 if __name__ == "__main__":
     test = {
         "title": "SQL Injection in login endpoint",

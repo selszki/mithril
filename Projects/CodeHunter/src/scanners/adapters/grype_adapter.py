@@ -42,3 +42,31 @@ if __name__ == "__main__":
     print(f"grype: {len(findings)} finding(s)")
     for f in findings:
         print(f"  [{f.severity}] {f.title}")
+
+
+class GrypeAdapter:
+    """Adapter class for Anchore Grype SBOM/vulnerability scanner."""
+
+    scanner_name = "grype"
+
+    def __init__(self, config: dict | None = None):
+        self.config = config or {}
+
+    def parse(self, output: dict) -> list[Finding]:
+        return parse_grype(output)
+
+    def run(self, target: str) -> list[Finding]:
+        """Run Grype on target and return canonical Findings."""
+        import subprocess
+        import shutil
+        if not shutil.which("grype"):
+            return []
+        result = subprocess.run(
+            ["grype", f"dir:{target}", "-o", "json"],
+            capture_output=True, text=True, timeout=600,
+        )
+        try:
+            data = json.loads(result.stdout) if result.stdout else {"matches": []}
+        except json.JSONDecodeError:
+            data = {"matches": []}
+        return self.parse(data)

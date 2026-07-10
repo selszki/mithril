@@ -162,3 +162,36 @@ def generate_api_key() -> str:
 def hash_api_key(key: str) -> str:
     """Store hashed keys in DB for revokable API keys."""
     return bcrypt.hashpw(key.encode(), bcrypt.gensalt()).decode()
+
+
+def get_redis():
+    """Return Redis client. Tests may patch this with a MagicMock."""
+    import redis as _redis
+    return _redis.Redis.from_url(os.environ.get("REDIS_URL", "redis://localhost:6379/0"), decode_responses=True)
+
+
+def create_api_token(user_id_or_email: str, label: str = "token") -> Optional[str]:
+    """Create a new API key for the user, persist a bcrypt hash, and cache in Redis.
+
+    Returns the plaintext API key exactly once (the caller must surface it
+    to the end user immediately). Returns None if the DB is unavailable.
+    """
+    key = generate_api_key()
+    hashed = hash_api_key(key)
+    try:
+        db = get_db()
+        cur = db.cursor()
+        cur.execute(
+            "UPDATE users SET api_key=%s, updated_at=NOW() WHERE email=%s OR id=%s",
+            (hashed, user_id_or_email, user_id_or_email),
+        )
+        db.commit()
+        cur.close(); db.close()
+    except Exception:
+        return None
+    try:
+        r = get_redis()
+        r.setex(f"apikey:{key[:12]}", 86400, hashed)
+    except Exception:
+        pass
+    return key

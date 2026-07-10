@@ -86,15 +86,17 @@ class TestBackendAuth:
 
 class TestScannerPipeline:
     def test_scope_parse_basic(self):
-        from scanners.scope import parse_scope
+        from scanners.scope import parse_scope, ScopeConfig
         scope = parse_scope("example.com\napi.example.com")
-        assert len(scope.domains) >= 1
+        assert isinstance(scope, ScopeConfig)
+        assert len(scope.in_scope) >= 1
+        assert len(scope.out_scope) == 0
 
     def test_enforce_scope_filters(self):
         from scanners.scope import parse_scope, enforce_scope
         from scanners.canonical import Finding
 
-        scope = parse_scope("api.example.com")
+        scope = parse_scope("!*evil*")
         f = Finding(
             id="f1", scanner_source="test", title="SQLi",
             severity="HIGH", file_path="https://evil.com/test.py",

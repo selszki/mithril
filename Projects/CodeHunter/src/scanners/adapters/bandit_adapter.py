@@ -4,8 +4,10 @@ Bandit Adapter — normalizes Bandit JSON output to CodeHunter canonical Finding
 Usage: python3 -m scanners.adapters.bandit_adapter < bandit_output.json
 """
 
+import os
 import sys
 import json
+import shutil
 from scanners.canonical import Finding, Severity, ScannerSource
 
 BANDIT_SEVERITY_MAP = {
@@ -105,6 +107,39 @@ def parse_bandit(output: dict) -> list[Finding]:
         findings.append(finding)
 
     return findings
+
+
+class BanditAdapter:
+    """Adapter class for Bandit static analysis scanner."""
+
+    scanner_name = "bandit"
+
+    def __init__(self, config: dict | None = None):
+        self.config = config or {}
+
+    def parse(self, output: dict) -> list[Finding]:
+        return parse_bandit(output)
+
+    def run(self, target: str) -> list[Finding]:
+        """Run Bandit on target path and return canonical Findings."""
+        import subprocess
+        if not os.path.isfile("/usr/local/bin/bandit") and not shutil_which("bandit"):
+            return []
+        result = subprocess.run(
+            ["bandit", "-f", "json", "-q", target],
+            capture_output=True, text=True, timeout=300,
+        )
+        try:
+            data = json.loads(result.stdout) if result.stdout else {"results": []}
+        except json.JSONDecodeError:
+            data = {"results": []}
+        return self.parse(data)
+
+
+def shutil_which(cmd: str) -> bool:
+    """Check if command is available."""
+    import shutil
+    return shutil.which(cmd) is not None
 
 
 if __name__ == "__main__":

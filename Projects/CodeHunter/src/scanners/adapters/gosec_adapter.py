@@ -57,3 +57,31 @@ if __name__ == "__main__":
     print(f"gosec: {len(findings)} finding(s)")
     for f in findings:
         print(f"  [{f.severity}] {f.title} (CWE:{f.cwe_id})")
+
+
+class GosecAdapter:
+    """Adapter class for Gosec Go security scanner."""
+
+    scanner_name = "gosec"
+
+    def __init__(self, config: dict | None = None):
+        self.config = config or {}
+
+    def parse(self, output: dict | list) -> list[Finding]:
+        return parse_gosec(output)
+
+    def run(self, target: str) -> list[Finding]:
+        """Run Gosec on target path and return canonical Findings."""
+        import subprocess
+        import shutil
+        if not shutil.which("gosec"):
+            return []
+        result = subprocess.run(
+            ["gosec", "-fmt=json", "-quiet", target],
+            capture_output=True, text=True, timeout=300,
+        )
+        try:
+            data = json.loads(result.stdout) if result.stdout else {"Issues": []}
+        except json.JSONDecodeError:
+            data = {"Issues": []}
+        return self.parse(data)

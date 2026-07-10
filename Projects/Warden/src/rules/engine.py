@@ -105,42 +105,48 @@ class SigmaParser:
         "of": "of",
     }
     
-    def parse_condition(self, condition: str, detection: dict[str, Any]) -> bool:
+    def parse_condition(
+        self,
+        condition: str,
+        detection: dict[str, Any],
+        event_data: dict[str, Any] | None = None,
+    ) -> bool:
         """Parse and evaluate a Sigma condition against event data."""
         condition = condition.strip()
-        
+        event_data = event_data if event_data is not None else {}
+
         # Handle simple selection (condition: selection)
         if condition in detection:
-            return self._evaluate_selection(detection[condition], {})
-        
+            return self._evaluate_selection(detection[condition], event_data)
+
         # Handle 'not' operator
         if condition.startswith("not "):
             sub_condition = condition[4:]
-            return not self.parse_condition(sub_condition, detection)
-        
+            return not self.parse_condition(sub_condition, detection, event_data)
+
         # Handle 'and' / 'or' operators
         if " and " in condition:
             parts = condition.split(" and ")
-            return all(self.parse_condition(p, detection) for p in parts)
-        
+            return all(self.parse_condition(p, detection, event_data) for p in parts)
+
         if " or " in condition:
             parts = condition.split(" or ")
-            return any(self.parse_condition(p, detection) for p in parts)
-        
+            return any(self.parse_condition(p, detection, event_data) for p in parts)
+
         # Handle 'all of' pattern
         if condition.startswith("all of "):
             pattern = condition[7:].strip()
             if pattern == "selection":
                 selections = [v for k, v in detection.items() if k != "condition"]
-                return all(self._evaluate_selection(s, {}) for s in selections)
-        
+                return all(self._evaluate_selection(s, event_data) for s in selections)
+
         # Handle 'any of' pattern
         if condition.startswith("any of "):
             pattern = condition[7:].strip()
             if pattern == "selection":
                 selections = [v for k, v in detection.items() if k != "condition"]
-                return any(self._evaluate_selection(s, {}) for s in selections)
-        
+                return any(self._evaluate_selection(s, event_data) for s in selections)
+
         return False
 
     def _evaluate_selection(self, selection: dict[str, Any], _event_data: dict) -> bool:
@@ -186,7 +192,10 @@ class SigmaParser:
             
             # Handle direct equality
             else:
-                event_value = _event_data.get(key, "")
+                event_value = _event_data.get(key)
+                if event_value is None:
+                    # Field missing in event - cannot match a positive constraint.
+                    return False
                 if str(value).lower() != str(event_value).lower():
                     return False
         
@@ -293,7 +302,7 @@ class RuleEngine:
             return False
         
         # Parse condition
-        result = self._parser.parse_condition(rule.condition, rule.detection)
+        result = self._parser.parse_condition(rule.condition, rule.detection, event_data)
         
         if result:
             # Update dedup cache
