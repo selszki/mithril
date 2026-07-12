@@ -14,8 +14,8 @@ from typing import Any, Optional
 
 import requests
 
-from warden.events import Event, Severity
-from warden.rules.engine import RuleMatch
+from events import Event, Severity
+from rules.engine import RuleMatch
 
 
 logger = logging.getLogger(__name__)

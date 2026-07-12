@@ -10,12 +10,14 @@ GET /health — health check
 
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -31,6 +33,23 @@ from .models import (
 )
 
 app = FastAPI(title="ForgeBench API", version="1.0.0")
+
+# CORS — env-driven, allowlist-only (no wildcards)
+_allowed_origins_raw = os.environ.get("FORGEBENCH_ALLOWED_ORIGINS", "")
+_allowed_origins = (
+    [o.strip() for o in _allowed_origins_raw.split(",") if o.strip()]
+    if _allowed_origins_raw
+    else ["http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:3000", "http://127.0.0.1:5173"]
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Requested-With"],
+    max_age=600,
+)
 
 # In-memory job store (replace with Redis/DB in production)
 _jobs: dict[str, dict] = {}

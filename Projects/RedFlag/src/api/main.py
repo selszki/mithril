@@ -54,16 +54,47 @@ from observer.routes import router as observer_router
 from api.sso_routes import router as sso_router
 from webhook_receiver.webhook_receiver import router as webhook_router
 
-ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "*").split(",")
+ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.environ.get(
+        "ALLOWED_ORIGINS",
+        "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173",
+    ).split(",")
+    if o.strip() and o.strip() != "*"
+]
+if not ALLOWED_ORIGINS:
+    # Hard fail-closed: never default to wildcard. If you really want to
+    # allow every origin, set ALLOWED_ORIGINS="*" explicitly (and accept the
+    # risk that credentials are still disallowed by the middleware below).
+    ALLOWED_ORIGINS = []
+
 limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
 
 
 def get_client_ip(request: Request) -> str:
-    """Extract real client IP, respecting X-Forwarded-For proxy header."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    """Extract real client IP, preferring X-Forwarded-For only when the
+    immediate peer is a trusted proxy.
+
+    Without this guard, a client can spoof the header to bypass per-IP rate
+    limits and pollute the audit log with attacker-controlled IPs. If you
+    deploy behind a known proxy, list its CIDR(s) in REDFLAG_TRUSTED_PROXIES
+    (comma-separated, e.g. "10.0.0.0/8,127.0.0.1/32").
+    """
+    client_host = request.client.host if request.client else "unknown"
+    trusted = [
+        ipaddress.ip_network(c.strip(), strict=False)
+        for c in os.environ.get("REDFLAG_TRUSTED_PROXIES", "127.0.0.1/32,::1/128").split(",")
+        if c.strip()
+    ]
+    try:
+        peer = ipaddress.ip_address(client_host)
+        if any(peer in net for net in trusted):
+            forwarded = request.headers.get("x-forwarded-for", "")
+            if forwarded:
+                return forwarded.split(",")[0].strip()
+    except ValueError:
+        pass
+    return client_host
 
 
 @asynccontextmanager
@@ -391,7 +422,7 @@ async def dashboard_breach_sources(
 
 
 # ── Domain / DNS ────────────────────────────────────────────────────────────
-@app.get("/scan/domain/{domain}")
+@app.get("/scan/domain/{domain}", dependencies=[Depends(get_api_key)])
 @limiter.limit("20/minute")
 async def scan_domain(request: Request, domain: str):
     """Full DNS threat scan for a domain."""
@@ -400,7 +431,7 @@ async def scan_domain(request: Request, domain: str):
     return result
 
 
-@app.get("/scan/tls/{domain}")
+@app.get("/scan/tls/{domain}", dependencies=[Depends(get_api_key)])
 @limiter.limit("20/minute")
 async def scan_tls(request: Request, domain: str):
     """TLS certificate check."""
@@ -409,7 +440,7 @@ async def scan_tls(request: Request, domain: str):
     return result
 
 
-@app.get("/scan/email-security/{domain}")
+@app.get("/scan/email-security/{domain}", dependencies=[Depends(get_api_key)])
 @limiter.limit("20/minute")
 async def scan_email_security(request: Request, domain: str):
     """SPF/DMARC/DKIM check."""
@@ -418,7 +449,7 @@ async def scan_email_security(request: Request, domain: str):
     return result
 
 
-@app.get("/scan/ports/{host}")
+@app.get("/scan/ports/{host}", dependencies=[Depends(get_api_key)])
 @limiter.limit("10/minute")
 async def scan_ports(request: Request, host: str):
     """Port scan (rate limited to prevent abuse)."""
@@ -428,7 +459,7 @@ async def scan_ports(request: Request, host: str):
 
 
 # ── Breach ──────────────────────────────────────────────────────────────────
-@app.get("/breach/{email}")
+@app.get("/breach/{email}", dependencies=[Depends(get_api_key)])
 @limiter.limit("20/minute")
 async def check_email_breach(request: Request, email: str):
     """Full breach scan across all integrated sources."""
@@ -436,7 +467,7 @@ async def check_email_breach(request: Request, email: str):
     return result
 
 
-@app.get("/breach/hibp/{email}")
+@app.get("/breach/hibp/{email}", dependencies=[Depends(get_api_key)])
 @limiter.limit("20/minute")
 async def check_hibp_breach(request: Request, email: str):
     """HIBP-only breach check."""
@@ -444,7 +475,7 @@ async def check_hibp_breach(request: Request, email: str):
     return result
 
 
-@app.post("/breach/password-check")
+@app.post("/breach/password-check", dependencies=[Depends(get_api_key)])
 @limiter.limit("10/minute")
 async def check_password_breach(request: Request, password: str):
     """
@@ -456,7 +487,7 @@ async def check_password_breach(request: Request, password: str):
 
 
 # ── Dark Web ─────────────────────────────────────────────────────────────────
-@app.get("/darkweb/{email}")
+@app.get("/darkweb/{email}", dependencies=[Depends(get_api_key)])
 @limiter.limit("20/minute")
 async def darkweb_scan(request: Request, email: str):
     """Dark web monitoring scan."""
@@ -486,7 +517,7 @@ async def analyze_phishing(request: Request, headers: dict):
 
 
 # ── Monitoring ──────────────────────────────────────────────────────────────
-@app.post("/monitor/add")
+@app.post("/monitor/add", dependencies=[Depends(get_api_key)])
 @limiter.limit("10/minute")
 async def add_to_monitor(request: Request, entry: MonitorEntryCreate):
     """Add email/domain to continuous monitoring."""
@@ -516,7 +547,7 @@ async def monitor_status(request: Request, email: Optional[str] = None):
     return result
 
 
-@app.post("/monitor/scan")
+@app.post("/monitor/scan", dependencies=[Depends(get_api_key)])
 @limiter.limit("5/minute")
 async def trigger_scan(request: Request, email: str, domain: str = ""):
     """Manually trigger a full scan on a monitored entry."""
@@ -571,7 +602,7 @@ async def get_scheduler_status(request: Request):
 
 
 # ── TLS Grade ───────────────────────────────────────────────────────────────
-@app.get("/scan/tls-grade/{domain}")
+@app.get("/scan/tls-grade/{domain}", dependencies=[Depends(get_api_key)])
 @limiter.limit("20/minute")
 async def scan_tls_grade(request: Request, domain: str):
     """
@@ -618,7 +649,7 @@ async def resolve_alert(request: Request, alert_id: int):
     return result
 
 
-@app.post("/alerts/resolve-all")
+@app.post("/alerts/resolve-all", dependencies=[Depends(get_api_key)])
 @limiter.limit("10/minute")
 async def resolve_all(request: Request, entry_id: Optional[int] = None):
     """Resolve all alerts for an entry or globally."""

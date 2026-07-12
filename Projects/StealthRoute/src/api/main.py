@@ -8,6 +8,7 @@ from __future__ import annotations
 import os, secrets, hashlib, hmac
 from typing import Optional
 from fastapi import FastAPI, HTTPException, Query, Header, Request, Body, Depends
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -56,6 +57,15 @@ class CreditResponse(BaseModel):
 
 # ── App Setup ───────────────────────────────────────────────────────────────
 app = FastAPI(title="StealthRoute Control Plane", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Mesh-Secret", "X-Requested-With"],
+    max_age=600,
+)
 
 _mesh_client: Optional[MeshClient] = None
 _credit_manager: Optional[CreditManager] = None

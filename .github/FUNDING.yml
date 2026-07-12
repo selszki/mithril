@@ -1,0 +1,4 @@
+# GitHub funding configuration
+# Enables the "Sponsor" button on the repository
+github: [kriz-net]
+custom: ["https://opencollective.com/mithril-security-coop"]

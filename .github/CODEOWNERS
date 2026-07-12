@@ -1,0 +1,10 @@
+# Default owners for everything in this monorepo
+# Project-specific overrides are documented in SECURITY.md
+
+# Core security
+/SECURITY.md @kriz-net
+/.github/ @kriz-net
+/LICENSE @kriz-net
+
+# Cross-product shared code
+/Projects/MithrilUnifiedIdentity/ @kriz-net

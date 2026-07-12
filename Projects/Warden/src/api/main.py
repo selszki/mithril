@@ -13,12 +13,12 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
-from warden.config.config import Config
-from warden.collector.collector import Collector
-from warden.rules.engine import RuleEngine
-from warden.alerter.alerter import Alerter
-from warden.events import Event, EventType, ProbeType
-from warden.api.models import (
+from config.config import Config
+from collector.collector import Collector
+from rules.engine import RuleEngine
+from alerter.alerter import Alerter
+from events import Event, EventType, ProbeType
+from api.models import (
     AgentStats,
     ConfigReloadRequest,
     ConfigReloadResponse,
@@ -28,6 +28,7 @@ from warden.api.models import (
     RuleStats,
     StatsResponse,
 )
+from .auth import get_api_key
 
 
 logger = logging.getLogger(__name__)
@@ -348,3 +349,26 @@ def create_app() -> FastAPI:
 
 # Create the app instance
 app = create_app()
+
+
+def bind_state(
+    new_collector: Optional[Collector] = None,
+    new_rule_engine: Optional[RuleEngine] = None,
+    new_alerter: Optional[Alerter] = None,
+    new_config: Optional[Config] = None,
+) -> None:
+    """Inject already-initialized components from the WardenAgent runtime.
+
+    Called by ``src.main.WardenAgent.run()`` after it has constructed the
+    collector / rule engine / alerter. Without this, the API serves a
+    fresh ``create_app()`` with everything set to ``None``.
+    """
+    global collector, rule_engine, alerter, config
+    if new_collector is not None:
+        collector = new_collector
+    if new_rule_engine is not None:
+        rule_engine = new_rule_engine
+    if new_alerter is not None:
+        alerter = new_alerter
+    if new_config is not None:
+        config = new_config

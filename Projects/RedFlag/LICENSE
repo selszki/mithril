@@ -1,0 +1,68 @@
+                    GNU AFFERO GENERAL PUBLIC LICENSE
+                       Version 3, 19 November 2007
+
+ Copyright (C) 2026 Mithril Security Cooperative
+
+ Everyone is permitted to copy and distribute verbatim copies of this
+ license document, but changing it is not allowed.
+
+                            Preamble
+
+  The GNU Affero General Public License is a free, copyleft license for
+software and other kinds of works, specifically designed to ensure
+cooperation with the community in the case of network server software.
+
+  The licenses for most software and other practical works are designed
+to take away your freedom to share and change the works. By contrast,
+our General Public Licenses are intended to guarantee your freedom to
+share and change all versions of a program--to make sure it remains
+free software for all its users. We, the Free Software Foundation, use
+the GNU Affero General Public License for most of our software; it
+applies also to any other work released this way by its authors. You
+can apply it to your programs, too.
+
+  When we speak of free software, we are referring to freedom, not
+price. Our General Public Licenses are designed to make sure that you
+have the freedom to distribute copies of free software (and charge for
+them if you wish), that you receive source code or can get it if you
+want it, that you can change the software or use pieces of it in new
+free programs, and that you know you can do these things.
+
+  Developers that use our General Public Licenses protect your rights
+with two steps: (1) assert copyright on the software, and (2) offer
+you this License which gives you legal permission to copy, distribute
+and/or modify the software.
+
+  A secondary benefit of defending all users' freedom is that
+improvements made by alternate developers, including those used in
+services that run over a network, are also covered by the License when
+made available to the source code of those services. This requires
+network operators to release the source of any modified version of
+the AGPL software they run, even if they do not distribute it.
+
+  For the complete license text, see:
+  https://www.gnu.org/licenses/agpl-3.0.txt
+
+---
+
+DUAL LICENSING NOTICE
+
+The software in this repository is dual-licensed:
+
+  1. AGPL v3 (free) — for individuals, researchers, journalists,
+     activists, non-profits, and self-hosters. You may use, modify,
+     and distribute under the terms of the AGPL. See the full text
+     at the link above.
+
+  2. Commercial License (paid) — for organizations that wish to run
+     a hosted service with the software without releasing their
+     modifications under AGPL, or that need an SLA, support contract,
+     or custom integration. Commercial licenses are issued by
+     Mithril Security Cooperative.
+
+If you are a commercial entity that wants to offer a hosted service
+based on this software without open-sourcing your modifications,
+contact: license@mithrilsecurity.coop
+
+If you are an individual or non-profit self-hoster, the AGPL applies
+and you do not need a commercial license.
